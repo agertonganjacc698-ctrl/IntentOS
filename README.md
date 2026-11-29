@@ -11,7 +11,7 @@
 [![MCP](https://img.shields.io/badge/Protocol-MCP%20%7C%20Skill%20%7C%20HTTP-0f766e)](integrations/mcp/README.md)
 [![Local-First](https://img.shields.io/badge/Storage-Local%20SQLite-475569)](#设计原则与适用边界)
 
-[下载 v0.1.0](https://github.com/agertonganjacc698-ctrl/IntentOS/releases/tag/v0.1.0) · [为什么是 IntentOS](#为什么选择-intentos) · [能力导图](#核心能力全景) · [工作机制](#工作机制与真实案例) · [快速接入](#快速开始) · [MCP 工具](#mcp-工具一览)
+[下载 v0.1.0](https://github.com/agertonganjacc698-ctrl/IntentOS/releases/tag/v0.1.0) · [为什么是 IntentOS](#为什么选择-intentos) · [能力导图](#核心能力全景) · [实战案例](#实战案例三轮真实迭代看懂-intentos) · [快速接入](#快速开始) · [MCP 工具](#mcp-工具一览)
 
 </div>
 
@@ -27,11 +27,11 @@ AI Coding Agent 写代码返工，大多数时候不是模型能力不够，而�
 
 | 真实开发场景 | 直接对话 / 静态提示词 (`AGENTS.md`) | 接入 IntentOS 后 |
 | --- | --- | --- |
-| 一句话混杂“现在做 + 随口问 + 以后做 + 别动某处” | 容易擅自实现临时想法，或顺手破坏禁区 | 自动拆解为 **Now / Boundary / Pending / Later**，逐条绑定原话切片 |
-| 参数或指代不清（如“改成 20”） | 凭猜测直接改代码，改错后返工回滚 | 识别影响交付的关键歧义，**先抛出 1 个精准澄清问题**再执行 |
-| 开发中途改主意、砍功能、调优先级 | 旧需求残留在上下文窗口里，Agent 反复按旧标准改 | SQLite 事务内原子升级基线（`v1 → v2`），逐项标明 `continue / modify / stop` |
-| 换一个 Agent 或新开会话接力 | 重新铺垫背景，容易遗漏边界限制与已完成项 | 凭 `project_id` 读取 `project_handoff`，只交付**当前待办 + 有效限制 + 最新验收** |
-| 旧版本修改迟到提交 | 容易误将旧交付当成新需求验收通过 | 按原始版本号留存事实与证据，**绝不污染或冒充新版验收通过** |
+| 一句话混杂“现在做 + 红线别动 + 随口问 + 以后做” | 容易顺手重构禁区代码，或擅自实现临时想法 | 自动拆解为 **Now / Boundary / Pending / Later**，逐条绑定原话切片 |
+| 参数或指代不清（如“改成 60”） | 凭猜测直接改代码，改错后返工回滚 | 识别影响交付的关键歧义，**先抛出 1 个精准澄清问题**再动手 |
+| 开发中途改主意、砍方案、调优先级 | 旧需求残留在上下文窗口里，Agent 反复按旧标准改 | SQLite 事务内原子升级基线（`v1 → v2`），逐项标明 `continue / modify / stop` |
+| 换一个 Agent 或新开会话接力 | 重新铺垫背景，容易遗漏前期红线与已完成项 | 凭 `project_id` 读取 `project_handoff`，只交付**当前待办 + 有效红线 + 最新验收** |
+| 旧版本代码迟到提交 | 容易误将旧交付当成新需求验收通过 | 按原始版本号留存事实与证据，**绝不污染或冒充新版验收通过** |
 | 权限与生态锁定 | 许多框架要求替换整套 Agent 或接管终端 | 标准 `stdio` MCP + Agent Skill + HTTP，**不接管任何文件或命令执行权限** |
 
 ---
@@ -65,48 +65,68 @@ mindmap
 
 ---
 
-## 工作机制与真实案例
+## 实战案例：三轮真实迭代看懂 IntentOS
 
-### 1. 口语拆解：让每一条任务与边界可追溯到原话
+> 场景：你正在给线上服务的导出接口 `/api/export` 做限流与配额改造。
 
-> 「先给书单添加搜索框，别动现有布局。封面要不要换？分享按钮以后再做。」
+### Round 1 · 口语拆解：把「行动、红线、纠结、延期」一次分清
+
+你随口对 Agent 说了一句话：
+
+> 「先把 `/api/export` 加上每分钟限流，别动现有的登录鉴权逻辑。要不要顺便把错误码统一重构一下？Redis 集群支持下个版本再做。」
+
+- **直接发给普通 Agent**：很容易一上头顺手改了鉴权中间件，甚至把全项目错误码一起重构，最后 PR 炸出十几个无关文件。
+- **IntentOS 真实转译结果**（本地离线引擎即可复现，每条绑定原话编号）：
+
+```text
+v1  任务交接
+  U1.1  当前优先项 · 先把 /api/export 加上每分钟限流
+  U1.2  限制       · 别动现有的登录鉴权逻辑
+  U1.3  待讨论     · 要不要顺便把错误码统一重构一下
+  U1.4  延期项     · Redis 集群支持下个版本再做
+```
 
 ![Intent Decomposition](docs/images/intent-explained.webp)
 
-| 归类 | 结构化条目 | 行动边界 | 原话出处 |
+| 归类 | 结构化条目 | 给宿主 Agent 的行动边界 | 原话出处 |
 | --- | --- | --- | --- |
-| **Now** | 给书单添加搜索框 | 本轮直接执行 | `U1.1` |
-| **Boundary** | 保持现有布局不变 | 硬性约束，禁止越界修改 | `U1.2` |
-| **Pending** | 是否更换封面 | 挂起待用户拍板，禁止擅自开工 | `U1.3` |
-| **Later** | 分享按钮 | 延期登记，本轮不实现 | `U1.4` |
+| **Now** | 给 `/api/export` 增加每分钟限流 | 本轮立即执行 | `U1.1` |
+| **Boundary** | 保持现有登录鉴权逻辑不变 | 硬性红线，禁止越界修改 | `U1.2` |
+| **Pending** | 是否统一重构错误码 | 挂起待用户拍板，禁止擅自开工 | `U1.3` |
+| **Later** | Redis 集群支持 | 记入后续版本，本轮不实现 | `U1.4` |
 
-### 2. 智能三路路由（`dispatch`）
+### Round 2 · 智能路由（`dispatch`）：有歧义就拦住，够明确就直通
 
-| Route | 触发条件 | 系统动作 |
+接着你发了一句极短的修改指令：**「改成 60」**。
+
+| 当前上下文 | 路由判定 | 系统行为 |
 | --- | --- | --- |
-| `direct` | 对象、动作与前文均明确（如已知列表高度后说“改成 160”） | 原样交接，零额外转译开销 |
-| `translate` | 混杂临时想法、限制条件、对象比较或反馈纠错 | 转译为带原话出处与边界的结构化任务包 |
-| `ask` | 存在会改变交付方向或权限边界的关键歧义 | 拦截执行，返回 1 个精准澄清问题 |
+| 缺少唯一指代对象（不清楚改限流次数、超时秒数还是分页大小） | `ask` | **拦截改码**，反问：`“改成 60”指哪个对象的哪项参数？` |
+| 前文已明确上一轮在调 `/api/export` 每分钟最大请求数 | `direct` | **零开销直通**，连同必要前文直接交由宿主 Agent 修改 |
+| 夹杂新限制、对象比较或“没生效”等纠错反馈 | `translate` | 进入转译层，生成带原话出处与核查要求的新任务包 |
 
-### 3. 原子化项目变更与验收留痕
+### Round 3 · 中途改方案 & 跨会话接力：基线原子升级，旧交付绝不串台
 
-当你在项目推进到一半时改口——例如「搜索先放一放，这版先按作者分组」——IntentOS 通过原子事务保证**意图、任务状态与验收标准始终处于同一版本**：
+做到一半你改变了方案：
+
+> 「单机限流先停掉，这版直接做租户级配额；不动登录鉴权照旧。」
 
 ```mermaid
 flowchart LR
-    U["用户新消息 / 改口"] --> P["project_prepare<br/>只读影响分析"]
+    U["用户改口：停单机限流，改做租户级配额"] --> P["project_prepare<br/>只读影响分析"]
     P --> D{"存在关键歧义？"}
     D -- "是" --> A["向用户精准澄清"]
     A --> P
-    D -- "否 · 已确认" --> C["project_change<br/>事务内原子推进"]
-    C --> V["新基线 v2<br/>continue · modify · stop"]
-    V --> H["project_handoff<br/>仅暴露当前待办与最新验收"]
+    D -- "否 · 已确认" --> C["project_change<br/>SQLite 事务原子升级"]
+    C --> V["基线 v2<br/>rate-limit: stop<br/>tenant-quota: add<br/>U1.2 红线继续生效"]
+    V --> H["project_handoff<br/>新会话只拿当前待办与最新验收"]
     H --> E["宿主 Agent 执行"]
     E --> R["project_delivery<br/>按原版本号登记证据"]
 ```
 
-- 每次变更必须对所有现有任务显式归类：`continue`（继续）、`modify`（修改并更新验收）或 `stop`（停止）。
-- 交付结果严格区分 `passed: true`（已验证通过）、`false`（未通过）与 `null`（尚未验证），杜绝用口头自述替代真实证据。
+- **任务影响显式归类**：原单机限流任务 `rate-limit` 明确标为 `stop`，新增 `tenant-quota` 并绑定新验收标准（例如“不同租户配额互不影响、超额返回 HTTP 429”），既有红线 `U1.2` 自动延续到 `v2`。
+- **换会话 / 换 Agent 不失忆**：新开一个 Codex 或 Claude Code 会话，调用 `project_handoff` 只获取 `v2` 当前待办、有效红线和验收标准，彻底告别长上下文污染。
+- **迟到旧交付不冒充新版通过**：即便旧会话里还在执行的 `v1` 单机限流代码稍后提交，系统也仅按 `v1` 记为历史事实，绝不误判为 `v2` 通过；验收结果严格区分 `true`（实测通过）、`false`（未通过）与 `null`（尚未验证）。
 
 ---
 
@@ -203,7 +223,7 @@ PATH="$(uv tool dir --bin):$PATH" dsh --profile headless --patch ./dsh.patch.yml
 
 **3. 开新会话验证**
 
-> 请用 IntentOS 整理这条需求，先给我任务清单，别动代码。先给书单添加搜索框。封面要不要换？分享按钮以后再做。
+> 请用 IntentOS 整理这条需求，先给我任务清单，别动代码。先把 /api/export 加上每分钟限流，别动现有的登录鉴权逻辑。要不要顺便把错误码统一重构一下？Redis 集群支持下个版本再做。
 
 ---
 
@@ -214,17 +234,19 @@ PATH="$(uv tool dir --bin):$PATH" dsh --profile headless --patch ./dsh.patch.yml
 ```sh
 uv sync --frozen
 
-# 智能三路路由
-uv run intentos dispatch '改成 160' \
-  --history '动态记录改成 162' \
-  --context '上次改的是动态记录列表的高度。' \
+# 1. 复现 Round 1：口语转译并保存到本地 SQLite
+uv run intentos translate \
+  '先把 /api/export 加上每分钟限流，别动现有的登录鉴权逻辑。要不要顺便把错误码统一重构一下？Redis 集群支持下个版本再做。' \
+  --contains '限流'
+
+# 2. 复现 Round 2：无上下文时触发澄清 (ask)，有明确前文时零开销直通 (direct)
+uv run intentos dispatch '改成 60' --engine local --json
+uv run intentos dispatch '改成 60' \
+  --history '把 /api/export 限流阈值设成 100' \
+  --context '上次改的是 /api/export 每分钟最大请求数。' \
   --engine local --json
 
-# 捕获并转译口语需求（保存到本地 SQLite）
-uv run intentos translate '先给书单添加搜索框。封面要不要换？分享按钮以后再做。别动代码。' \
-  --contains '搜索框'
-
-# 查看意图、导出交接包、版本对比与文本核对（将 ID 替换为返回编号）
+# 3. 查看意图、导出任务交接包、对比版本与核对文本交付（将 ID 替换为第 1 步返回的编号）
 uv run intentos show ID
 uv run intentos handoff ID
 uv run intentos diff ID
@@ -240,14 +262,14 @@ uv run intentos verify ID --revision 1 --file delivery.txt
 INTENTOS_BASE_URL="https://your-endpoint/v1" \
 INTENTOS_MODEL="your-model" \
 INTENTOS_API_KEY="your-key" \
-uv run intentos translate '先把进度看板做清楚，别动现有布局。' --engine model
+uv run intentos translate '先把 /api/export 加上每分钟限流，别动现有的登录鉴权逻辑。' --engine model
 ```
 
 或复用本机已登录的 Codex CLI：
 
 ```sh
 INTENTOS_MODEL_PROVIDER=codex INTENTOS_MODEL="your-codex-model" \
-uv run intentos translate '先帮我看看报名进度，要不要加提醒以后再说。' --engine model
+uv run intentos translate '先把 /api/export 加上每分钟限流，Redis 集群以后再说。' --engine model
 ```
 
 </details>
@@ -274,7 +296,7 @@ uv run intentos serve --port 8765
 | `project_start` | Write | 将已确认意图、初始任务、原话出处与预先约定的验收条件登记为项目 `v1` |
 | `project_prepare` | Read-only | 读取最新基线、用户原话与当前可见材料，生成变更影响分析输入 |
 | `project_change` | Write | 原子提交版本升级，为每个现有任务标记 `continue / modify / stop` 并同步更新验收 |
-| `project_handoff` | Read-only | 仅返回当前待办任务、原话出处、有效边界、最新验收标准与已完成事实 |
+| `project_handoff` | Read-only | 仅返回当前待办任务、原话出处、有效红线、最新验收标准与已完成事实 |
 | `project_version` | Read-only | 查看项目最新版或任意历史版本号（`revision`）的完整快照 |
 | `project_delivery` | Write | 按原版本号记录实际交付工作与逐项验收证据（`true` / `false` / `null`） |
 | `project_deliveries` | Read-only | 查询全部交付与证据历史（包含旧版本的迟到交付记录） |

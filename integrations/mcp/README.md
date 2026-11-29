@@ -79,6 +79,6 @@ PATH="$(uv tool dir --bin):$PATH" dsh --profile headless --patch ./dsh.patch.yml
 
 保存设置并新开一个会话，发送：
 
-> 请用 IntentOS 整理这条需求，先给我任务清单，别动代码。先给书单添加搜索框。封面要不要换？分享按钮以后再做。
+> 请用 IntentOS 整理这条需求，先给我任务清单，别动代码。先把 /api/export 加上每分钟限流，别动现有的登录鉴权逻辑。要不要顺便把错误码统一重构一下？Redis 集群支持下个版本再做。
 
 在工具调用记录中看到 `dispatch` 即已接通。完整工具说明与 CLI / HTTP 用法见 [IntentOS 首页](../../README.md)。
