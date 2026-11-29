@@ -1,19 +1,31 @@
 # IntentOS
 
-IntentOS 把口语需求整理成任务，交给 **agent执行**。agent 是能调用工具完成工作的程序，可以是 Codex，也可以是你自己开发的程序。IntentOS 会区分明确要求和随口一提的想法，需要你决定时先问你。
+**你用自己的话提需求，IntentOS 帮现有的 agent 弄清楚该做什么。**
 
-[下载安装包](https://github.com/agertonganjacc698-ctrl/IntentOS/releases/download/v0.1.0/IntentOS-MCP-0.1.0.zip) · [接入自己的 agent](integrations/mcp/README.md)
+开发时，你可能一句话里既说了要做的事，也提了一个还没决定的想法。过几轮你又改了优先级，接手的 agent 却还在按旧要求做。IntentOS 把这些区别记下来。你决定做什么，IntentOS 整理和记录，最后交给你自己的 **agent执行**。
 
-## 从一句话开始
+[下载 v0.1.0](https://github.com/agertonganjacc698-ctrl/IntentOS/releases/download/v0.1.0/IntentOS-MCP-0.1.0.zip) · [图文接入指南](integrations/mcp/README.md)
 
-假设你正在做一个书单应用，可以这样跟它说。
+## 它能帮你做什么？
 
-> 用 IntentOS 帮我理一下。先给书单加个搜索框。封面要不要换？分享按钮以后再做。
+**把口语变成清楚的任务。** 假设你在做一个书单应用，对 agent 说了下面这句话。
 
-![书单搜索现在做，要不要换封面由你决定，分享按钮以后再做。](docs/images/intent-explained.webp)
+> 先给书单添加搜索框。封面要不要换？分享按钮以后再做。
 
-如果你后来改口说“搜索先放一放，这版先按作者分组”，当前任务和验收条件就会一起更新。另一个 agent 接手同一项目时，也知道要检查同一作者的书是否排在一起。
+![手绘的三个便签。搜索现在做，换封面待决定，分享以后做。](docs/images/intent-explained.webp)
 
-## 接到自己的 agent
+agent 接到的当前任务是加搜索框。换封面仍待你决定，分享按钮排到以后。如果你只说“改成 20”，而前文看不出你指的是每页显示几本，还是书单最多放几本，agent 会先向你确认。要求和上下文已经明确时，它可以直接接着做。
 
-IntentOS 通过 MCP 接入。MCP 是让 agent 调用本机工具的接口。在解压目录安装 `intentos-mcp`，将它添加为 agent 的本地服务，就可以在原来的聊天窗口使用。支持 Skill 的 agent也可以加载包内的使用说明。[Codex、DSH 和其他 agent 的配置方法](integrations/mcp/README.md)
+**改了主意，就按新要求做。** 把书单项目登记到 IntentOS 后，假如你下一轮说“搜索先放一放，这版先按作者分组”，这次确认的任务和验收条件会一起更新。打开书单时，同一作者的书应排在一起，这就是新任务的验收条件。换一个 agent 或另开会话时，给它同一个项目编号，它就能查到最新待办、已完成的事和该怎么验收。
+
+## 怎么在自己的 agent 里用？
+
+IntentOS 接在你已有的 agent 里，例如 Codex、DSH，或你自己写的 MCP 客户端。MCP 是 agent 调用本机工具的一种方式。工具接好后，你还是在原来的聊天窗口里提需求，读文件、改代码和运行检查继续由自己的 agent 完成。
+
+1. 下载并解压安装包。在解压目录按图文指南安装 `intentos-mcp`。
+2. 在 agent 的 MCP 设置里添加本地服务 `intentos`。如果你的 agent 支持 Skill，也可以加载包里的 `skills/intentos/`，让它知道何时调用这个服务。
+3. 开一个新会话，复制下面这句话。你可以先看它怎么理解，再决定是否开工。
+
+> 请用 IntentOS 整理这条需求，先给我任务清单，别动代码。先给书单添加搜索框。封面要不要换？分享按钮以后再做。
+
+如果你在开发自己的 agent，先通过 MCP 发现 IntentOS 的工具，把用户原话和相关前文传给 `dispatch`。根据返回结果，agent 可以接手任务、补充解读，或把澄清问题问给用户。[安装命令、配置示例与调用方法](integrations/mcp/README.md)
