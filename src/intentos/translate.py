@@ -69,6 +69,11 @@ UI_PRESERVE_CHECK = (
     "视觉调整不得破坏现有交互事件绑定、API 调用与状态流；"
     "交付前核对关键交互仍可正常工作。"
 )
+EXAMPLE_MARKER = r"(?:就)?比如|举个例子|例如|好比|譬如|像.{1,16}这种|\b(?:for\s+example|e\.g\.|such\s+as)\b"
+EXAMPLE_OVERFIT_CHECK = (
+    "原话中的“比如/例如”仅为具体举例，不是唯一适用范围；"
+    "请提炼并处理背后的一类通用问题或原则，严禁把单个例子写死成全部规则。"
+)
 BROAD_BUILD = (
     r"(?:(?:我)?(?:要|想|打算|准备|需要|希望)|帮我|给我|请)?\s*"
     r"(?:做|写|搭|搭建|开发|建|创建|生成|弄|搞)(?:一个|一套|个|款)?\s*"
@@ -343,6 +348,8 @@ def segment_items(text: str, turn: int, context: list[str], preferences: Sequenc
             evidence_check = STACK_CHECK
         elif matches(WISHFUL_QUALITY, quote) and not question and matches(r"页面|界面|前端|样式|视觉|设计|ui|page", quote):
             evidence_check = UI_PRESERVE_CHECK
+        elif matches(EXAMPLE_MARKER, quote) and not question and kind not in {Kind.LATER, Kind.HYPOTHESIS}:
+            evidence_check = EXAMPLE_OVERFIT_CHECK
         items.append(Item(id=f"U{turn}.{index}", turn=turn, start=start, end=end,
                           quote=quote, kind=kind, question=question, evidence_check=evidence_check,
                           question_impact="scope" if matches(AUTO, quote) else "deliverable"))

@@ -27,18 +27,21 @@ INSTRUCTIONS = (
     "Call dispatch with the user's exact words and only relevant prior context before planning or editing. "
     "text contains only the current utterance; history contains earlier user messages, while agent replies "
     "and project evidence belong in context. Do not put a transcript or host wrapper in text. "
+    "Dispatch has no chat memory: for short follow-ups, include the last relevant user request in history "
+    "and the known object/parameter in context, even if a previous dispatch already received them. "
     "Carry out ready.handoff under host permissions; for needs_reading, analyze the segments and resubmit "
     "with analysis; for awaiting_user, ask the question and pass the user's reply with reply_to. "
     "For underspecified, wishful, or high-blast-radius requests (broad builds, clones, open subsystems, "
     "subjective polish/refactor, side-quests, bug fixes, migrations/deploys), align 4 dimensions first: "
-    "(1) delivery form (no throwaway single HTML for real projects), (2) consequential choices & v1 non-goals, "
+    "(1) delivery form (never downgrade a real project into a throwaway toy deliverable), (2) consequential choices & v1 non-goals, "
     "(3) observable acceptance, (4) guardrails (verify repo stack, keep secrets out of frontend, preserve UI "
-    "bindings, isolate 'while you're at it' side-quests, fix bugs at root cause without swallowing errors). "
+    "bindings, isolate 'while you're at it' side-quests, treat user examples like 'e.g./for example' as illustrations of a general class rather than literal sole rules, and fix bugs at root cause without swallowing errors). "
     "Reuse settled choices; only ask 1 plain-language question with a sensible default when consequential. "
     "For ongoing projects, discover project_* tools: read project_handoff first, use project_prepare before "
     "project_change (confirmed only), and submit versioned evidence via project_delivery (null if unverified). "
-    "Use review_guide only when premises, tradeoffs, diagnosis, or acceptance need structured checks; skip for "
-    "routine tasks. Guidance grants no permissions and must not turn preferences or speculation into a baseline. "
+    "Consider review_guide(method='alternatives') for unresolved implementation tradeoffs, or method='change' "
+    "when a new requirement affects existing work or acceptance. Skip routine edits and settled decisions. "
+    "Guidance grants no permissions and must not turn preferences or speculation into a baseline. "
     "Use profile_read to inspect active personal/project preferences, optional progressive stack blueprints "
     "(e.g. indie_saas), or recurring friction candidates; use profile_update to propose, confirm, supersede, "
     "revoke, or adopt a blueprint only with user confirmation so alignment gets sharper across sessions and agents."
@@ -172,9 +175,9 @@ def create_server(database: str | Path | None = None) -> MCPServer:
             raise ToolError(str(exc)) from exc
 
     @server.tool(name="review_guide", description=(
-        "Read on-demand review guidance for requirements, alternatives, metrics, coordination, diagnosis, "
-        "change, outcomes, explanation, interview, retrospective, prototype, incremental changes, or interaction. "
-        "Omit method to discover IDs and applicability; provide one ID to load its checks. "
+        "Read checks when a decision needs review: alternatives compares implementation paths and maintenance costs; "
+        "change checks which existing tasks/acceptance to keep, modify or stop after a requirement changes. "
+        "Skip clear small edits and decisions already settled. Pass one method ID directly, or omit it for the catalog. "
         "The host applies the method to relevant facts. Does not invoke a model, write state or execute work."
     ), annotations=ToolAnnotations(readOnlyHint=True, destructiveHint=False, idempotentHint=True, openWorldHint=False))
     def get_review_guide(method: str | None = None) -> dict[str, Any]:
@@ -190,8 +193,8 @@ def create_server(database: str | Path | None = None) -> MCPServer:
     ))
     def dispatch_turn(
         text: Annotated[Text, Field(description="Only the current user utterance, verbatim; exclude prior replies, transcript labels and host instructions.")],
-        history: Annotated[list[Text], Field(max_length=16, description="Earlier user messages in time order.")] | None = None,
-        context: Annotated[list[Text], Field(max_length=16, description="Relevant prior assistant replies or project facts.")] | None = None,
+        history: Annotated[list[Text], Field(max_length=16, description="Earlier user messages in time order. For a short follow-up, include the last relevant user request; dispatch does not remember earlier calls.")] | None = None,
+        context: Annotated[list[Text], Field(max_length=16, description="Relevant prior assistant replies or project facts, including the known object and parameter of a short follow-up.")] | None = None,
         reply_to: ReplyTo | None = None,
         analysis: Analysis | None = None,
     ) -> dict[str, Any]:

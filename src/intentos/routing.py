@@ -10,7 +10,7 @@ from .domain import Capture, Record, Text
 from .handoff import task_packet
 from .profile import Profile
 from .translate import (
-    CONDITIONAL, EXPLORE, NEGATIVE, OPERATION, UNRESOLVED_FEEDBACK, is_error_fix, is_side_quest,
+    CONDITIONAL, EXAMPLE_MARKER, EXPLORE, NEGATIVE, OPERATION, UNRESOLVED_FEEDBACK, is_error_fix, is_side_quest,
     matches, spans, underspecification,
 )
 from .workspace import Workspace
@@ -129,6 +129,9 @@ def decide(text: str, history: Sequence[str] = (), context: Sequence[str] = ()) 
     if is_error_fix(body) and not RECORD_ONLY.search(body):
         return Decision(route="translate",
                         reason="报错修复需先复现定位根因并验证，禁止吞错或硬编码特例敷衍。")
+    if matches(EXAMPLE_MARKER, body) and not RECORD_ONLY.search(body):
+        return Decision(route="translate",
+                        reason="原话包含“比如/例如”等举例说明，需提炼背后的通用规则，避免对单个案例过拟合。")
     if (last and UNRESOLVED_FEEDBACK.search(body) and CHANGE.search(last) and _overlaps(body,last)
             and not RECORD_ONLY.search(last) and not matches(EXPLORE,last)):
         return Decision(route="translate", reason="用户报告上一项改动未显现，需要先核对实际效果。",
