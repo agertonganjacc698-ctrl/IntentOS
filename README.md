@@ -50,11 +50,13 @@
 
 ## 核心能力全景
 
-![核心能力全景](docs/images/capability-mindmap-v2.webp)
+![核心能力全景](docs/images/capability-mindmap-v3.webp)
 
 ---
 
 ## 个人框架与偏好进化（v0.3.0）
+
+![渐进式技术栈蓝图与偏好进化环](docs/images/blueprint-and-loop-v3.webp)
 
 ### 1. 渐进式技术栈蓝图
 
