@@ -1,17 +1,41 @@
 <div align="center">
 
-# IntentOS
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/logo-dark.svg">
+  <img alt="IntentOS" src="docs/images/logo-light.svg" width="320">
+</picture>
 
-**The Personal Intent, Change-Control & Context Layer for AI Coding Agents.**
+<br />
 
-用自然语言直接与 AI 协作：对齐工程颗粒度、锁定改动边界、跨 Agent 沉淀个人偏好。
+<h3><strong>Turn natural speech into aligned, versioned tasks for AI coding agents</strong></h3>
 
-[![Release](https://img.shields.io/github/v/release/agertonganjacc698-ctrl/IntentOS?label=Release&color=2563eb)](https://github.com/agertonganjacc698-ctrl/IntentOS/releases/tag/v0.3.0)
-[![Python](https://img.shields.io/badge/Python-3.11%2B-3776ab?logo=python&logoColor=white)](pyproject.toml)
-[![MCP](https://img.shields.io/badge/Protocol-MCP%20%7C%20Skill%20%7C%20HTTP-0f766e)](integrations/mcp/README.md)
-[![Local-First](https://img.shields.io/badge/Storage-Local%20SQLite-475569)](#边界)
+<p>1 local MCP · 0 execution hijacking · every turn traceable.</p>
 
-[下载 v0.3.0](https://github.com/agertonganjacc698-ctrl/IntentOS/releases/tag/v0.3.0) · [核心特点与优势](#核心特点与优势) · [对比](#对比) · [个人框架与偏好](#个人框架与偏好) · [实战案例](#实战案例) · [快速开始](#快速开始) · [MCP 工具](#mcp-工具)
+<p>用自然语言直接与 AI 协作：对齐工程颗粒度、锁住改动边界、跨 Agent 沉淀个人偏好。</p>
+
+<p>
+  <strong><a href="#核心特点与优势">核心优势</a></strong> &nbsp;·&nbsp;
+  <strong><a href="#个人框架与偏好">个人框架</a></strong> &nbsp;·&nbsp;
+  <strong><a href="#实战案例">实战案例</a></strong> &nbsp;·&nbsp;
+  <strong><a href="#快速开始">快速开始</a></strong> &nbsp;·&nbsp;
+  <strong><a href="#mcp-工具">MCP 工具</a></strong>
+</p>
+
+<p>
+  <a href="https://github.com/agertonganjacc698-ctrl/IntentOS/stargazers"><img src="https://img.shields.io/github/stars/agertonganjacc698-ctrl/IntentOS?style=flat&color=0f766e&label=Stars" alt="GitHub Stars"></a>
+  <a href="https://github.com/agertonganjacc698-ctrl/IntentOS/releases/tag/v0.3.0"><img src="https://img.shields.io/github/v/release/agertonganjacc698-ctrl/IntentOS?style=flat&color=2563eb&label=Release" alt="Release"></a>
+  <a href="pyproject.toml"><img src="https://img.shields.io/badge/Python-3.11%2B-3776ab?style=flat" alt="Python 3.11+"></a>
+  <a href="integrations/mcp/README.md"><img src="https://img.shields.io/badge/MCP-11%20Tools-0f766e?style=flat" alt="MCP 11 Tools"></a>
+  <a href="#边界"><img src="https://img.shields.io/badge/Storage-Local%20SQLite-475569?style=flat" alt="Local SQLite"></a>
+</p>
+
+<p>
+  <a href="https://github.com/agertonganjacc698-ctrl/IntentOS/releases/download/v0.3.0/IntentOS-MCP-0.3.0.zip"><img src="https://img.shields.io/badge/DOWNLOAD_v0.3.0-0F766E?style=for-the-badge&logo=github&logoColor=white" alt="Download v0.3.0"></a>
+  <a href="integrations/mcp/README.md"><img src="https://img.shields.io/badge/MCP_SETUP_GUIDE-1E293B?style=for-the-badge&logo=modelcontextprotocol&logoColor=white" alt="MCP Setup Guide"></a>
+  <a href="#快速开始"><img src="https://img.shields.io/badge/CLI_%26_OPENAPI-2563EB?style=for-the-badge&logo=fastapi&logoColor=white" alt="CLI and OpenAPI"></a>
+</p>
+
+<p><em>⭐ If IntentOS helps keep your AI coding sessions on track, consider starring this repo.</em></p>
 
 </div>
 
