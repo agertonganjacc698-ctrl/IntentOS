@@ -83,7 +83,7 @@ class Workspace:
             return self._read(conn, intent_id, revision)
 
     def capture(self, form: Capture, *, on_model_response=None, recheck_context: int | None = None,
-                routing_question: str | None = None) -> Envelope:
+                routing_question: str | None = None, preferences: list[str] | tuple[str, ...] = ()) -> Envelope:
         if any(not text.strip() for text in form.context):
             raise IntentError("上下文不能只有空白")
         if recheck_context is not None and not 1 <= recheck_context <= len(form.context):
@@ -91,7 +91,7 @@ class Workspace:
         quick = form.engine == "model" and simple_context_read(form.text, form.context)
         engine = "local" if quick else form.engine
         items = extract(form.text, 1, form.context, [], engine, analysis=form.analysis,
-                        on_model_response=on_model_response)
+                        on_model_response=on_model_response, preferences=preferences)
         if routing_question:
             items[0].question = routing_question
         if recheck_context is not None:

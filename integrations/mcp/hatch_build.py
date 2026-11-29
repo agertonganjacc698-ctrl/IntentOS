@@ -13,6 +13,6 @@ class CoreModules(BuildHookInterface):
             return  # A source distribution already contains the core.
         core = root.parents[1] / "src" / "intentos"
         destination = package if self.target_name == "sdist" else Path("intentos_mcp/_core")
-        for name in ("__init__", "domain", "routing", "workspace", "project", "translate", "handoff", "model", "codex_model"):
+        for name in ("__init__", "domain", "routing", "workspace", "project", "profile", "translate", "handoff", "review", "model", "codex_model"):
             filename = f"{name}.py"
             build_data["force_include"][str(core / filename)] = (destination / filename).as_posix()

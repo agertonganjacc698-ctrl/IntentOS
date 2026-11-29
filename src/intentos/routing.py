@@ -8,6 +8,7 @@ from pydantic import Field, model_validator
 
 from .domain import Capture, Record, Text
 from .handoff import task_packet
+from .profile import Profile
 from .translate import (
     CONDITIONAL, EXPLORE, NEGATIVE, OPERATION, UNRESOLVED_FEEDBACK, is_error_fix, is_side_quest,
     matches, spans, underspecification,
@@ -164,21 +165,32 @@ def decide(text: str, history: Sequence[str] = (), context: Sequence[str] = ()) 
 
 
 def dispatch(request: DispatchRequest, database=None, *, on_model_response=None) -> dict:
-    decision = decide(request.text, request.history, request.context)
+    active_prefs = Profile(database, read_only=True).active_rules()
+    pref_statements = [rule["statement"] for rule in active_prefs]
+    decision = decide(request.text, request.history, [*request.context, *pref_statements])
     response = decision.model_dump() | {"text":request.text, "history":request.history, "context":request.context,
                                         "handoff":None, "intent_id":None}
+    pref_summary = [{"id": r["id"], "scope": r["scope"], "category": r["category"], "statement": r["statement"]}
+                    for r in active_prefs]
     if decision.route == "ask":
         return response
     if decision.route == "direct":
-        response["handoff"] = {"text":request.text, "history":request.history, "context":request.context, "grants":[]}
+        handoff = {"text":request.text, "history":request.history, "context":request.context, "grants":[]}
+        if pref_summary:
+            handoff["active_preferences"] = pref_summary
+        response["handoff"] = handoff
         return response
     intent = Workspace(database).capture(
         Capture(text=request.text, context=[*request.history, *request.context], engine=request.engine),
         on_model_response=on_model_response,
-        recheck_context=decision.history_refs[-1] if decision.verify_feedback else None)
+        recheck_context=decision.history_refs[-1] if decision.verify_feedback else None,
+        preferences=pref_statements)
     response["intent_id"] = intent.id
     if intent.pending:
         response.update(route="ask", reason="转译后仍有会影响交付的用户选择。", question=intent.pending[0].question)
     else:
-        response["handoff"] = task_packet(intent)
+        packet = task_packet(intent)
+        if pref_summary:
+            packet["active_preferences"] = pref_summary
+        response["handoff"] = packet
     return response

@@ -1,5 +1,5 @@
 import re
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 
 from .domain import Analysis, Engine, IntentError, Item, Kind
 from .model import material, request_readings
@@ -330,11 +330,12 @@ def assign_steps(items: list[Item], ordered: list[str]) -> None:
         item.step_number = position
 
 
-def segment_items(text: str, turn: int, context: list[str]) -> list[Item]:
+def segment_items(text: str, turn: int, context: list[str], preferences: Sequence[str] = ()) -> list[Item]:
     items = []
+    grounding = [*context, *preferences] if preferences else context
     for index, (start, end) in enumerate(spans(text), start=1):
         quote = text[start:end]
-        kind, question = baseline(quote, context, text)
+        kind, question = baseline(quote, grounding, text)
         evidence_check = None
         if (is_error_fix(quote) or (is_error_fix(text) and kind == Kind.ACTION)) and not question:
             evidence_check = ANTI_FAKE_FIX_CHECK
@@ -351,8 +352,9 @@ def segment_items(text: str, turn: int, context: list[str]) -> list[Item]:
 
 
 def extract(text: str, turn: int, context: list[str], previous: list[Item], engine: Engine,
-            reply_to: Item | None = None, analysis: Analysis | None = None, on_model_response=None) -> list[Item]:
-    items = segment_items(text, turn, context)
+            reply_to: Item | None = None, analysis: Analysis | None = None, on_model_response=None,
+            preferences: Sequence[str] = ()) -> list[Item]:
+    items = segment_items(text, turn, context, preferences=preferences)
     if engine in {"model", "host"}:
         payload = material(items, text, context, previous, reply_to)
         draft = analysis if analysis is not None else request_readings(payload, on_model_response)

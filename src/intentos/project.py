@@ -8,6 +8,7 @@ from uuid import uuid4
 from pydantic import Field, model_validator
 
 from .domain import Conflict, IntentError, Kind, Missing, Record, Replacement, Revision, Text
+from .profile import Profile
 from .translate import segment_items
 from .workspace import Workspace
 
@@ -26,7 +27,9 @@ modify（提供同 ID 的新版任务）或 stop。仅在新增独立工作时�
 用户没有指定的样式、尺寸或阈值标记 host；用户条件引用原话并标记 user。验收事先可观察；
 若旧意图已有文本验收且修改或停止任务，change.checks 必须明确给出新版本的 contains 和 excludes，即使都为空。
 交付时逐项提供证据，不能观察的条件保留未验证。只有方案选择确实影响决策时才比较替代方案。
-如果消息只是临时想法或需要用户决定，返回 {"status":"awaiting_user","question":"..."}，不要调用 project_change。"""
+变更范围外的模块和约束保持有效，用户明确要求的新增或删除不受“保持原样”限制。
+需要用户决定时返回 {"status":"awaiting_user","question":"..."}，不要调用 project_change。
+仅记录或评估临时想法而无需用户决定时返回 {"status":"no_change","reason":"..."}，不要改变基线或阻塞其他已授权工作。"""
 
 
 class Criterion(Record):
@@ -296,10 +299,26 @@ class Projects:
                                        "evidence_checks": evidence, "latest_delivery": latest})
         boundaries = [{"id": i.id, "quote": i.quote} for i in intent.items
                       if i.kind in {Kind.CONSTRAINT, Kind.READ_ONLY, Kind.CONDITION}]
-        return {"project_id": project_id, "intent_id": intent.id, "revision": intent.revision,
-                "assignment": "仅执行下列当前待完成任务，按事先条件提供实际证据；完成工作不得视为新范围的验收。"
-                              "已完成工作保留原交付报告；后续核验以各项最新证据为准。",
-                "tasks": pending, "completed_work": completed, "boundaries": boundaries, "grants": []}
+        active_prefs = [
+            {"id": r["id"], "scope": r["scope"], "category": r["category"], "statement": r["statement"]}
+            for r in Profile(self.workspace.path, read_only=True).active_rules(project_id)
+        ]
+        packet = {
+            "project_id": project_id, "intent_id": intent.id, "revision": intent.revision,
+            "assignment": "仅执行下列当前待完成任务，按事先条件提供实际证据；完成工作不得视为新范围的验收。"
+                          "已完成工作保留原交付报告；后续核验以各项最新证据为准。",
+            "tasks": pending, "completed_work": completed, "boundaries": boundaries, "grants": [],
+            "context_hygiene": {
+                "fresh_session_ready": True,
+                "guidance": (
+                    "本交接已浓缩全部当前待办、有效红线与最新验收；若会话已过长或刚切换阶段，"
+                    "建议新开干净会话并读取本 project_handoff 续接。高影响修改前先留 Git 检查点，按单任务小步验证。"
+                ),
+            },
+        }
+        if active_prefs:
+            packet["active_preferences"] = active_prefs
+        return packet
 
     def deliver(self, project_id: str, form: ProjectDelivery):
         if not form.work.strip() or any(not r.evidence.strip() for r in form.results):

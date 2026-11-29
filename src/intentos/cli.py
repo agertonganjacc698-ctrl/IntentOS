@@ -11,6 +11,8 @@ from .domain import (
     Preparation, Replacement,
 )
 from .handoff import markdown, task_packet
+from .profile import Profile, RuleDraft, list_blueprints
+from .review import review_guide
 from .routing import DispatchRequest, dispatch
 from .workspace import Workspace
 
@@ -73,6 +75,40 @@ def parser() -> argparse.ArgumentParser:
     verify.add_argument("--revision", required=True, type=int)
     verify.add_argument("--file", required=True, type=Path)
     commands.add_parser("schema", help="输出 Intent Envelope 的 JSON Schema")
+    review = commands.add_parser("review", help="按需查看审查方法目录或单项检查清单")
+    review.add_argument("method", nargs="?", help="方法 ID；省略时列出全部方法目录")
+    review.add_argument("--json", action="store_true", help="输出 JSON")
+    profile = commands.add_parser("profile", help="管理个人/项目长期偏好、渐进式技术栈蓝图与纠偏候选")
+    profile_sub = profile.add_subparsers(dest="profile_action", required=True)
+    p_list = profile_sub.add_parser("list", help="查看生效规则与历史")
+    p_list.add_argument("--project", help="可选项目 ID")
+    p_list.add_argument("--all", action="store_true", help="包含历史已替代与已作废规则")
+    p_list.add_argument("--json", action="store_true")
+    p_bp = profile_sub.add_parser("blueprints", help="查看可选渐进式技术栈蓝图")
+    p_bp.add_argument("name", nargs="?", help="蓝图名，例如 indie_saas")
+    p_bp.add_argument("--json", action="store_true")
+    p_adopt = profile_sub.add_parser("adopt", help="采纳一套渐进式技术栈蓝图")
+    p_adopt.add_argument("name")
+    p_adopt.add_argument("--scope", default="global")
+    p_adopt.add_argument("--notes", help="补充个人约定")
+    p_adopt.add_argument("--json", action="store_true")
+    p_prop = profile_sub.add_parser("propose", help="提议一条带原话出处的候选长期规则")
+    p_prop.add_argument("statement")
+    p_prop.add_argument("--category", choices=("stack", "boundary", "style", "workflow", "vocabulary"), required=True)
+    p_prop.add_argument("--source", action="append", required=True, help="原话出处，可重复")
+    p_prop.add_argument("--scope", default="global")
+    p_prop.add_argument("--supersedes", help="可选，替代旧规则 ID")
+    p_prop.add_argument("--json", action="store_true")
+    p_conf = profile_sub.add_parser("confirm", help="确认并激活一条候选规则")
+    p_conf.add_argument("rule_id")
+    p_conf.add_argument("--supersedes", help="可选，替代旧规则 ID")
+    p_conf.add_argument("--json", action="store_true")
+    p_rev = profile_sub.add_parser("revoke", help="作废一条不再适用的规则")
+    p_rev.add_argument("rule_id")
+    p_rev.add_argument("--reason")
+    p_rev.add_argument("--json", action="store_true")
+    p_scan = profile_sub.add_parser("scan", help="扫描历史澄清与纠偏记录，提取可沉淀的候选习惯")
+    p_scan.add_argument("--json", action="store_true")
     serve = commands.add_parser("serve", help="在本机启动 HTTP API")
     serve.add_argument("--port", type=int, default=8765)
     return main
@@ -142,6 +178,54 @@ def main(argv=None) -> int:
             return 0
         if args.command == "schema":
             dump(Envelope.model_json_schema())
+            return 0
+        if args.command == "review":
+            guide = review_guide(args.method)
+            if args.json:
+                dump(guide)
+            elif "methods" in guide:
+                print(guide["instruction"])
+                for row in guide["methods"]:
+                    print(f"  {row['id']:<14} {row['title']} · {row['when']}")
+            else:
+                print(f"{guide['id']} · {guide['title']}\n{guide['when']}")
+                for step in guide["checks"]:
+                    print(f"  - {step}")
+            return 0
+        if args.command == "profile":
+            action = args.profile_action
+            if action == "blueprints":
+                data = list_blueprints(args.name)
+                if args.json:
+                    dump(data)
+                elif "blueprints" in data:
+                    print(data["note"])
+                    for bp in data["blueprints"]:
+                        print(f"  {bp['name']:<14} {bp['title']} · {bp['summary']}")
+                else:
+                    print(f"{data['name']} · {data['title']}\n{data['summary']}")
+                    for stage in data["stages"].values():
+                        print(f"\n[{stage['title']}]")
+                        for role, tech in stage["stack"].items():
+                            print(f"  - {role}: {tech}")
+                return 0
+            if action in {"list", "scan"}:
+                prof = Profile(args.db, read_only=True)
+                data = (prof.scan_candidates() if action == "scan" else
+                        prof.snapshot(project_id=args.project, include_history=args.all))
+                dump(data)
+                return 0
+            prof = Profile(args.db)
+            if action == "adopt":
+                dump(prof.adopt_blueprint(args.name, scope=args.scope, custom_notes=args.notes))
+            elif action == "propose":
+                dump(prof.propose(RuleDraft(category=args.category, statement=args.statement,
+                                            scope=args.scope, source_quotes=args.source,
+                                            supersedes=args.supersedes)))
+            elif action == "confirm":
+                dump(prof.confirm(args.rule_id, supersedes=args.supersedes))
+            elif action == "revoke":
+                dump(prof.revoke(args.rule_id, reason=args.reason))
             return 0
         if args.command == "serve":
             import uvicorn

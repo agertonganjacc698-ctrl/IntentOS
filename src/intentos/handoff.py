@@ -39,9 +39,9 @@ def task_packet(intent: Envelope) -> dict:
     ]
     review = []
     for kind, instruction in (
-        (Kind.HYPOTHESIS, "先找能验证或推翻这个猜测的证据，再据此下结论。"),
-        (Kind.METHOD, "比较用户提出的办法和一条能满足同一目标的较简单路径，说明代价与适用条件。"),
-        (Kind.EXPLORATION, "说明这个候选想法的收益、成本及其与当前目标的关系，留给用户决定。"),
+        (Kind.HYPOTHESIS, "先核实相关事实与来源，再寻找能支持或推翻猜测的证据；未证实的原因保持未知。"),
+        (Kind.METHOD, "方案选择影响结果时，检查前提，比较满足同一目标的较简单路径及代价；找不到就说明，允许原方案成立。"),
+        (Kind.EXPLORATION, "按需说明候选想法的收益、成本及与当前目标的关系；未确认不加入任务，也不阻塞无关的已授权工作。"),
     ):
         refs = [item.id for item in intent.items if item.kind == kind]
         if refs:

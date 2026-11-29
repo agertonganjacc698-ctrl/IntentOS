@@ -4,30 +4,47 @@ from pathlib import Path
 from fastapi import FastAPI, Query, Request
 from fastapi.responses import JSONResponse
 
-from .domain import Answer, Capture, Conflict, Delivery, IntentError, Missing, ModelUnavailable, Preparation, Replacement
+from .domain import Answer, Capture, Conflict, Delivery, IntentError, Missing, ModelUnavailable, Preparation, Record, Replacement
 from .handoff import task_packet
+from .profile import Profile, RuleDraft, list_blueprints
 from .project import ProjectChange, ProjectDelivery, ProjectPreparation, ProjectStart, Projects
 from .review import review_guide
 from .routing import DispatchRequest, dispatch
 from .workspace import Workspace
 
 
+class RuleConfirm(Record):
+    supersedes: str | None = None
+
+
+class RuleRevoke(Record):
+    reason: str | None = None
+
+
+class BlueprintAdopt(Record):
+    scope: str = "global"
+    custom_notes: str | None = None
+
+
 def create_app(database: str | Path | None = None) -> FastAPI:
-    app = FastAPI(title="IntentOS", version="0.2.0", description=(
-        "宿主无关的意图和项目任务交接。先读取当前版本；对新原话准备变更并由宿主判断影响，"
+    app = FastAPI(title="IntentOS", version="0.3.0", description=(
+        "宿主无关的意图、个人偏好进化与项目任务交接。先读取当前版本与生效偏好；对新原话准备变更并由宿主判断影响，"
         "只有已确认且无需用户选择时才提交。执行者使用自己的工具，逐项交回证据；"
         "无法验证的结果为 null，旧版本交付按原版本记录。权限由宿主管理。"
     ))
 
     @app.get("/", tags=["discovery"])
     def discover():
-        return {"service": "IntentOS", "version": "0.2.0", "openapi": "/openapi.json",
+        return {"service": "IntentOS", "version": "0.3.0", "openapi": "/openapi.json",
                 "review_methods": "/v1/review-methods",
-                "instructions": "依据 OpenAPI 发现项目接口和输入结构；获取项目当前交接后再执行。"
+                "profile": "/v1/profile",
+                "blueprints": "/v1/profile/blueprints",
+                "instructions": "依据 OpenAPI 发现项目、偏好与审查接口；获取当前交接后再执行。"
                 "新消息先准备变更，关键歧义询问用户，确认后按基线版本提交。"
                 "用自己的工具执行，交付时逐项附实际证据，未知结果填 null；"
                 "旧交付保留原版本，宿主自行管理权限。"
-                "存在影响结果的审查问题时，按需读取 review_methods 目录及相关方法；简单任务无需加载。"}
+                "存在影响结果的审查问题时，按需读取 review_methods 目录及相关方法；简单任务无需加载。"
+                "反复出现的纠偏或技术栈选择可经用户确认后沉淀为个人/项目规则。"}
 
     @lru_cache(maxsize=1)
     def store() -> Workspace:
@@ -53,6 +70,41 @@ def create_app(database: str | Path | None = None) -> FastAPI:
     @app.get("/v1/review-methods/{method}", tags=["review"])
     def review_method(method: str):
         return review_guide(method)
+
+    @app.get("/v1/profile", tags=["profile"])
+    def get_profile(
+        project_id: str | None = None,
+        include_history: bool = False,
+        include_blueprints: bool = False,
+        scan_candidates: bool = False,
+    ):
+        return Profile(database, read_only=True).snapshot(
+            project_id=project_id,
+            include_history=include_history,
+            include_blueprints=include_blueprints,
+            scan_candidates=scan_candidates,
+        )
+
+    @app.get("/v1/profile/blueprints", tags=["profile"])
+    def get_blueprints(name: str | None = None):
+        return list_blueprints(name)
+
+    @app.post("/v1/profile/rules", status_code=201, tags=["profile"])
+    def propose_rule(form: RuleDraft):
+        return Profile(database).propose(form)
+
+    @app.post("/v1/profile/rules/{rule_id}/confirm", tags=["profile"])
+    def confirm_rule(rule_id: str, form: RuleConfirm | None = None):
+        return Profile(database).confirm(rule_id, supersedes=form.supersedes if form else None)
+
+    @app.post("/v1/profile/rules/{rule_id}/revoke", tags=["profile"])
+    def revoke_rule(rule_id: str, form: RuleRevoke | None = None):
+        return Profile(database).revoke(rule_id, reason=form.reason if form else None)
+
+    @app.post("/v1/profile/blueprints/{name}/adopt", status_code=201, tags=["profile"])
+    def adopt_blueprint(name: str, form: BlueprintAdopt | None = None):
+        form = form or BlueprintAdopt()
+        return Profile(database).adopt_blueprint(name, scope=form.scope, custom_notes=form.custom_notes)
 
     @app.post("/v1/dispatch")
     def dispatch_turn(form: DispatchRequest):
