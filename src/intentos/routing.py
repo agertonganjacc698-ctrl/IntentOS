@@ -10,8 +10,8 @@ from .domain import Capture, Record, Text
 from .handoff import task_packet
 from .profile import Profile
 from .translate import (
-    CLARITY_DESIGN_REQUEST, CONDITIONAL, EXAMPLE_MARKER, EXPLORE, NEGATIVE, OPERATION, UNRESOLVED_FEEDBACK,
-    is_error_fix, is_side_quest, matches, spans, underspecification,
+    CLARITY_DESIGN_REQUEST, CONDITIONAL, EXAMPLE_MARKER, EXPLORE, NEGATIVE, OPERATION, PROACTIVE_MILESTONE,
+    UNRESOLVED_FEEDBACK, is_error_fix, is_side_quest, matches, spans, underspecification,
 )
 from .workspace import Workspace
 
@@ -135,6 +135,9 @@ def decide(text: str, history: Sequence[str] = (), context: Sequence[str] = ()) 
     if matches(CLARITY_DESIGN_REQUEST, body) and not RECORD_ONLY.search(body):
         return Decision(route="translate",
                         reason="涉及可读性或表达优化，需依靠结构与层级传递信息，避免过度注释与浮夸营销口吻。")
+    if matches(PROACTIVE_MILESTONE, body) and not RECORD_ONLY.search(body):
+        return Decision(route="translate",
+                        reason="涉及公开发布、上线部署或敏感集成等关键里程碑，需先静默巡检明显缺口并提醒用户确认。")
     if (last and UNRESOLVED_FEEDBACK.search(body) and CHANGE.search(last) and _overlaps(body,last)
             and not RECORD_ONLY.search(last) and not matches(EXPLORE,last)):
         return Decision(route="translate", reason="用户报告上一项改动未显现，需要先核对实际效果。",

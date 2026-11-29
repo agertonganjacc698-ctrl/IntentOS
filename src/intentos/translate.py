@@ -83,6 +83,17 @@ CONCISE_LAYOUT_CHECK = (
     "优先通过结构、层级与留白传递信息（Let the layout do the explaining），"
     "避免添加多余的次级标签、重复注释或解释性副文案；保持克制直接的语调，不要为了显得易懂而使用浮夸营销口吻。"
 )
+PROACTIVE_MILESTONE = (
+    r"(?:发布|推送|开源)(?:到|至)?\s*github|公开仓库|发布开源|发(?:一个|布)?\s*release"
+    r"|打包发布|正式交付|准备发版|准备上线|开放给(?:外部)?用户|对外发布"
+    r"|部署(?:到)?(?:生产|线上)|发布(?:到)?(?:生产|线上)|存(?:储)?用户(?:数据|隐私|信息)|接入?(?:第三方|外部)\s*api|配置\s*api\s*key"
+    r"|\b(?:publish\s+to\s+github|open.?source\s+release|deploy\s+to\s+prod|go\s+live|ready\s+to\s+ship|integrate\s+(?:payments?|billing|external\s+api))\b"
+)
+PROACTIVE_AUDIT_CHECK = (
+    "本轮属于高后果里程碑。动手前先用宿主工具静默巡检当前项目，自主发现用户未提及但可能导致"
+    "隐私泄露、合规缺失、安全漏洞或关键缺口的明显缺陷；已达标项不打扰，只列出真实存在的 1–3 个"
+    "高影响缺口，询问用户是否一并补齐后再推进。"
+)
 BROAD_BUILD = (
     r"(?:(?:我)?(?:要|想|打算|准备|需要|希望)|帮我|给我|请)?\s*"
     r"(?:做|写|搭|搭建|开发|建|创建|生成|弄|搞)(?:一个|一套|个|款)?\s*"
@@ -361,6 +372,8 @@ def segment_items(text: str, turn: int, context: list[str], preferences: Sequenc
             evidence_check = EXAMPLE_OVERFIT_CHECK
         elif matches(CLARITY_DESIGN_REQUEST, quote) and not question and kind not in {Kind.LATER, Kind.HYPOTHESIS}:
             evidence_check = CONCISE_LAYOUT_CHECK
+        if matches(PROACTIVE_MILESTONE, quote) and not question and kind not in {Kind.LATER, Kind.HYPOTHESIS, Kind.READ_ONLY}:
+            evidence_check = " ".join(filter(None, [evidence_check, PROACTIVE_AUDIT_CHECK]))
         items.append(Item(id=f"U{turn}.{index}", turn=turn, start=start, end=end,
                           quote=quote, kind=kind, question=question, evidence_check=evidence_check,
                           question_impact="scope" if matches(AUTO, quote) else "deliverable"))
