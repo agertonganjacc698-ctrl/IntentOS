@@ -1,0 +1,9 @@
+- insert:
+    - id: mcp-intentos
+      name: '@deepseek-ai/dsh-mcp-client'
+      config:
+        serverName: intentos
+        transport: stdio
+        command: intentos-mcp
+        args: []
+        failOnStartupError: true
