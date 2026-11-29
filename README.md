@@ -27,6 +27,7 @@
   <a href="pyproject.toml"><img src="https://img.shields.io/badge/Python-3.11%2B-3776ab?style=flat" alt="Python 3.11+"></a>
   <a href="integrations/mcp/README.md"><img src="https://img.shields.io/badge/MCP-11%20Tools-0f766e?style=flat" alt="MCP 11 Tools"></a>
   <a href="#边界"><img src="https://img.shields.io/badge/Storage-Local%20SQLite-475569?style=flat" alt="Local SQLite"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-Apache--2.0%20with%20conditions-d97706?style=flat" alt="License: Apache-2.0 with conditions"></a>
 </p>
 
 <p>
@@ -274,3 +275,9 @@ uv run intentos translate '先把 /api/export 加上每分钟限流，Redis 集�
 - **Local-first**：数据保存在本机 SQLite（MCP 默认 `~/.intentos/mcp.sqlite3`，CLI 默认 `.intentos/workspace.sqlite3`）。
 - **Zero Execution Authority**：不读写业务代码、不执行命令，权限与最终确认归属宿主与用户。
 - **No Silent Drift**：未确认想法不改基线，未确认偏好不生效，未验证验收项保持 `null`。
+
+---
+
+## 许可协议
+
+本项目采用 **[Apache-2.0 with Additional Conditions](LICENSE)**：个人学习、研究及组织内部研发工作流免费使用；未经书面商业授权，禁止将本项目及其衍生作品包装为付费商业产品或面向第三方提供收费托管 SaaS / MCP / API 服务，且不得移除版权与协议声明。
