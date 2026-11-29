@@ -17,7 +17,7 @@
 
 <br />
 
-![IntentOS Workflow](integrations/mcp/assets/workflow.webp)
+![IntentOS Workflow](integrations/mcp/assets/workflow-v2.webp)
 
 ---
 
@@ -38,7 +38,7 @@ AI Coding Agent 写代码返工，大多数时候不是模型能力不够，而�
 
 ## 核心能力全景
 
-![核心能力全景](docs/images/capability-mindmap.webp)
+![核心能力全景](docs/images/capability-mindmap-v2.webp)
 
 ---
 
@@ -63,7 +63,7 @@ v1  任务交接
   U1.4  延期项     · Redis 集群支持下个版本再做
 ```
 
-![Intent Decomposition](docs/images/intent-decomposition.webp)
+![Intent Decomposition](docs/images/intent-decomposition-v2.webp)
 
 | 归类 | 结构化条目 | 给宿主 Agent 的行动边界 | 原话出处 |
 | --- | --- | --- | --- |
@@ -88,7 +88,7 @@ v1  任务交接
 
 > 「单机限流先停掉，这版直接做租户级配额；不动登录鉴权照旧。」
 
-![项目变更流程](docs/images/change-workflow.webp)
+![项目变更流程](docs/images/change-workflow-v2.webp)
 
 - **任务影响显式归类**：原单机限流任务 `rate-limit` 明确标为 `stop`，新增 `tenant-quota` 并绑定新验收标准（例如“不同租户配额互不影响、超额返回 HTTP 429”），既有红线 `U1.2` 自动延续到 `v2`。
 - **换会话 / 换 Agent 不失忆**：新开一个 Codex 或 Claude Code 会话，调用 `project_handoff` 只获取 `v2` 当前待办、有效红线和验收标准，彻底告别长上下文污染。
@@ -98,7 +98,7 @@ v1  任务交接
 
 ## 系统交互架构
 
-![系统交互架构](docs/images/interaction-sequence.webp)
+![系统交互架构](docs/images/interaction-sequence-v2.webp)
 
 ---
 

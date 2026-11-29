@@ -1,6 +1,6 @@
 # IntentOS MCP Setup
 
-![IntentOS Workflow](assets/workflow.webp)
+![IntentOS Workflow](assets/workflow-v2.webp)
 
 通过标准本地 `stdio` MCP 将 IntentOS 接入 Codex、Cursor、Claude Code、DSH 或任何自研 Agent。接入后所有文件读写与代码修改仍由你的 Agent 在授权范围内完成。
 
