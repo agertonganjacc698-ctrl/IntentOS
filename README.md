@@ -38,30 +38,7 @@ AI Coding Agent 写代码返工，大多数时候不是模型能力不够，而�
 
 ## 核心能力全景
 
-```mermaid
-mindmap
-  root((IntentOS))
-    语义转译
-      原话切片追溯
-      四象限边界拆解
-      关键歧义拦截
-    智能路由 dispatch
-      direct 零开销放行
-      translate 结构化交接
-      ask 精准单问澄清
-    项目基线控制
-      原子版本升级
-      任务影响分类
-      跨会话统一 handoff
-    验收与交付留痕
-      事前验收标准
-      三态证据 true · false · null
-      旧版迟交隔离
-    开放接入
-      stdio MCP Server
-      Agent Skill
-      CLI 与 HTTP OpenAPI
-```
+![核心能力全景](docs/images/capability-mindmap.webp)
 
 ---
 
@@ -111,18 +88,7 @@ v1  任务交接
 
 > 「单机限流先停掉，这版直接做租户级配额；不动登录鉴权照旧。」
 
-```mermaid
-flowchart LR
-    U["用户改口：停单机限流，改做租户级配额"] --> P["project_prepare<br/>只读影响分析"]
-    P --> D{"存在关键歧义？"}
-    D -- "是" --> A["向用户精准澄清"]
-    A --> P
-    D -- "否 · 已确认" --> C["project_change<br/>SQLite 事务原子升级"]
-    C --> V["基线 v2<br/>rate-limit: stop<br/>tenant-quota: add<br/>U1.2 红线继续生效"]
-    V --> H["project_handoff<br/>新会话只拿当前待办与最新验收"]
-    H --> E["宿主 Agent 执行"]
-    E --> R["project_delivery<br/>按原版本号登记证据"]
-```
+![项目变更流程](docs/images/change-workflow.webp)
 
 - **任务影响显式归类**：原单机限流任务 `rate-limit` 明确标为 `stop`，新增 `tenant-quota` 并绑定新验收标准（例如“不同租户配额互不影响、超额返回 HTTP 429”），既有红线 `U1.2` 自动延续到 `v2`。
 - **换会话 / 换 Agent 不失忆**：新开一个 Codex 或 Claude Code 会话，调用 `project_handoff` 只获取 `v2` 当前待办、有效红线和验收标准，彻底告别长上下文污染。
@@ -132,27 +98,7 @@ flowchart LR
 
 ## 系统交互架构
 
-```mermaid
-sequenceDiagram
-    actor User as 用户
-    participant Host as 宿主 Coding Agent
-    participant OS as IntentOS (MCP / HTTP)
-
-    User->>Host: 自然语言提需求 / 临时改口
-    Host->>OS: dispatch / project_prepare (原话 + 必要前文)
-    alt 清晰明确 (direct)
-        OS-->>Host: 直接放行交接包
-    else 存在关键歧义 (ask)
-        OS-->>Host: 返回单个澄清问题
-        Host->>User: 确认关键分歧
-        User-->>Host: 补充回答
-        Host->>OS: 提交已确认的变更与任务影响
-    else 需要转译 (translate)
-        OS-->>Host: 原话可追溯任务包 + 行动边界 + 验收标准
-    end
-    Note over Host: 宿主使用自有工具与权限读写代码、跑测试
-    Host->>OS: project_delivery (按原版本号登记工作与逐项证据)
-```
+![系统交互架构](docs/images/interaction-sequence.webp)
 
 ---
 
