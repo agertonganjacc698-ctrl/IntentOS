@@ -74,6 +74,15 @@ EXAMPLE_OVERFIT_CHECK = (
     "原话中的“比如/例如”仅为具体举例，不是唯一适用范围；"
     "请提炼并处理背后的一类通用问题或原则，严禁把单个例子写死成全部规则。"
 )
+CLARITY_DESIGN_REQUEST = (
+    r"(?:让|使)?(?:用户|小白|新人|大家|读者)?(?:更|更好|容易|一眼)?(?:看懂|理解|易懂|易读|好懂)"
+    r"|(?:排版|文案|设计|界面|文档|说明|简介|图表|页面).{0,10}(?:更|再)?(?:清晰|清楚|易懂|好懂|简洁|直观|克制)"
+    r"|\b(?:easier\s+to\s+understand|more\s+readable|clearer\s+(?:layout|ui|copy|docs))\b"
+)
+CONCISE_LAYOUT_CHECK = (
+    "优先通过结构、层级与留白传递信息（Let the layout do the explaining），"
+    "避免添加多余的次级标签、重复注释或解释性副文案；保持克制直接的语调，不要为了显得易懂而使用浮夸营销口吻。"
+)
 BROAD_BUILD = (
     r"(?:(?:我)?(?:要|想|打算|准备|需要|希望)|帮我|给我|请)?\s*"
     r"(?:做|写|搭|搭建|开发|建|创建|生成|弄|搞)(?:一个|一套|个|款)?\s*"
@@ -350,6 +359,8 @@ def segment_items(text: str, turn: int, context: list[str], preferences: Sequenc
             evidence_check = UI_PRESERVE_CHECK
         elif matches(EXAMPLE_MARKER, quote) and not question and kind not in {Kind.LATER, Kind.HYPOTHESIS}:
             evidence_check = EXAMPLE_OVERFIT_CHECK
+        elif matches(CLARITY_DESIGN_REQUEST, quote) and not question and kind not in {Kind.LATER, Kind.HYPOTHESIS}:
+            evidence_check = CONCISE_LAYOUT_CHECK
         items.append(Item(id=f"U{turn}.{index}", turn=turn, start=start, end=end,
                           quote=quote, kind=kind, question=question, evidence_check=evidence_check,
                           question_impact="scope" if matches(AUTO, quote) else "deliverable"))

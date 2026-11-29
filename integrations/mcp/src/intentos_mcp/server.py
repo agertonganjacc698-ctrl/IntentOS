@@ -35,7 +35,7 @@ INSTRUCTIONS = (
     "subjective polish/refactor, side-quests, bug fixes, migrations/deploys), align 4 dimensions first: "
     "(1) delivery form (never downgrade a real project into a throwaway toy deliverable), (2) consequential choices & v1 non-goals, "
     "(3) observable acceptance, (4) guardrails (verify repo stack, keep secrets out of frontend, preserve UI "
-    "bindings, isolate 'while you're at it' side-quests, treat user examples like 'e.g./for example' as illustrations of a general class rather than literal sole rules, and fix bugs at root cause without swallowing errors). "
+    "bindings, isolate 'while you're at it' side-quests, treat user examples like 'e.g./for example' as illustrations of a general class rather than literal sole rules, let layout and hierarchy do the explaining without unnecessary secondary labels, over-annotation, or hype copy, and fix bugs at root cause without swallowing errors). "
     "Reuse settled choices; only ask 1 plain-language question with a sensible default when consequential. "
     "For ongoing projects, discover project_* tools: read project_handoff first, use project_prepare before "
     "project_change (confirmed only), and submit versioned evidence via project_delivery (null if unverified). "
