@@ -2,9 +2,9 @@
 
 # IntentOS
 
-**The Source-Grounded Intent & Change-Control Layer for AI Coding Agents.**
+**The Source-Grounded Intent & Granularity Alignment Layer for AI Coding Agents.**
 
-**让 AI Coding Agent 真正听懂你的口语需求——改口不跑偏，换会话不失忆。**
+**用大白话直接跟 AI 聊，让 AI 自己对齐工程颗粒度——不脑补加戏、红线不越界、改口不跑偏、换会话不失忆。**
 
 [![Release](https://img.shields.io/github/v/release/agertonganjacc698-ctrl/IntentOS?label=Release&color=2563eb)](https://github.com/agertonganjacc698-ctrl/IntentOS/releases/tag/v0.1.0)
 [![Python](https://img.shields.io/badge/Python-3.11%2B-3776ab?logo=python&logoColor=white)](pyproject.toml)
@@ -23,10 +23,13 @@
 
 ## 为什么选择 IntentOS？
 
-AI Coding Agent 写代码返工，大多数时候不是模型能力不够，而是**口语需求在多轮对话与跨会话切换中不断失真**。IntentOS 挂在你现有的 Codex、Claude Code、Cursor、DSH 或自研 Agent 之前，充当轻量、本地优先的**意图转译与需求基线控制层**：
+AI Coding Agent 写代码返工，大多数时候不是模型不够强，而是**人的大白话与 AI 执行所需的工程颗粒度没对齐**——且在多轮对话与跨会话切换中不断失真。
 
-| 真实开发场景 | 直接对话 / 静态提示词 (`AGENTS.md`) | 接入 IntentOS 后 |
+不同于普通的“提示词扩写 / 润色工具”（容易替你脑补加戏、越界改代码），IntentOS 挂在 Codex、Claude Code、Cursor、DSH 或自研 Agent 之前，让 AI 在自然语言对话中**按协议自己对齐颗粒度：有原话溯源、有行动红线、缺信息先反问、改需求就原子更新基线**：
+
+| 真实开发场景 | 直接对话 / 普通提示词扩写 / `AGENTS.md` | 接入 IntentOS 后 |
 | --- | --- | --- |
+| 用大白话提模糊需求，想让 AI 自己理清颗粒度 | 提示词扩写容易“自作聪明加戏”，把没要求的功能一并改了 | **对齐但不脑补**：让 AI 按协议拆清颗粒度，每条回指原话切片，绝不擅自扩写 |
 | 一句话混杂“现在做 + 红线别动 + 随口问 + 以后做” | 容易顺手重构禁区代码，或擅自实现临时想法 | 自动拆解为 **Now / Boundary / Pending / Later**，逐条绑定原话切片 |
 | 参数或指代不清（如“改成 60”） | 凭猜测直接改代码，改错后返工回滚 | 识别影响交付的关键歧义，**先抛出 1 个精准澄清问题**再动手 |
 | 开发中途改主意、砍方案、调优先级 | 旧需求残留在上下文窗口里，Agent 反复按旧标准改 | SQLite 事务内原子升级基线（`v1 → v2`），逐项标明 `continue / modify / stop` |
@@ -165,7 +168,7 @@ PATH="$(uv tool dir --bin):$PATH" dsh --profile headless --patch ./dsh.patch.yml
 
 </details>
 
-> 支持 Agent Skills 的宿主可一并加载包内 `skills/intentos/SKILL.md`，帮助 Agent 自动把握路由、基线变更与验收登记时机。
+> **让 AI 日常自动对齐颗粒度**：支持 Agent Skills 的宿主建议一并加载包内 `skills/intentos/SKILL.md`——之后你照常用自然语言跟 AI 正常聊天，它就会在动手改代码前**自动**先调用 IntentOS 对齐颗粒度、确认红线与更新基线，无需每次手动提醒。
 
 **3. 开新会话验证**
 
