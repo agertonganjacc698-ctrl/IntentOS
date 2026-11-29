@@ -24,7 +24,7 @@ LATER = r"(?:以后|后面|回头|下[个一]?(?:版本?|期|阶段)|将来|后�
 GUESS = r"^(?:我(?:猜|怀疑|估计|觉得可能)|可能是|大概是|是不是|会不会是|也许是|i (?:guess|suspect)|maybe .+ is)"
 PREFERENCE = r"最好|尽量|我比较喜欢|我倾向|优先考虑|prefer\b|ideally"
 ANALYZE = r"分析|看看|看下|看一下|检查|对比|比较|评估|解释|调研|调查|查一下|给.{0,6}方案|给.{0,6}建议|梳理|review\b|inspect\b|analy[sz]e\b|compare\b|explain\b"
-ANALYSIS_REQUEST = r"^(?:(?:(?:你|请|帮我|先|你先|请先)\s*)*(?:检查|看看|阅读|通读|读一下|评估|解释|调查|比较|分析)|(?:please\s+)?(?:read|review)\b)"
+ANALYSIS_REQUEST = r"^(?:(?:(?:你|请|帮我|先|你先|请先)\s*)*(?:检查|看看|阅读|通读|读一下|评估|解释|调查|比较|分析|为什么|为何)|(?:please\s+)?(?:read|review|why)\b)"
 LEADING_LINK = re.compile(r"^(?:\[[^\]\n]+\]\([^\s)]+\)\s*)+")
 SIMPLE_READ = re.compile(
     r"(?:(?:请|帮我|麻烦|先)\s*)*(?:阅读|通读|读一下)\s*(?:这[个份篇本]?|该|上述|附件中?的?|所附的?)"
@@ -357,6 +357,8 @@ def extract(text: str, turn: int, context: list[str], previous: list[Item], engi
     items = segment_items(text, turn, context, preferences=preferences)
     if engine in {"model", "host"}:
         payload = material(items, text, context, previous, reply_to)
+        if preferences:
+            payload["active_preferences"] = list(preferences)
         draft = analysis if analysis is not None else request_readings(payload, on_model_response)
         apply_readings(items, draft, payload["context"])
     elif any(matches(SEQUENCE, item.quote) for item in items):

@@ -25,6 +25,8 @@ class ReplyTo(Record):
 
 INSTRUCTIONS = (
     "Call dispatch with the user's exact words and only relevant prior context before planning or editing. "
+    "text contains only the current utterance; history contains earlier user messages, while agent replies "
+    "and project evidence belong in context. Do not put a transcript or host wrapper in text. "
     "Carry out ready.handoff under host permissions; for needs_reading, analyze the segments and resubmit "
     "with analysis; for awaiting_user, ask the question and pass the user's reply with reply_to. "
     "For underspecified, wishful, or high-blast-radius requests (broad builds, clones, open subsystems, "
@@ -187,7 +189,7 @@ def create_server(database: str | Path | None = None) -> MCPServer:
         "model, or ask the user the awaiting_user question and return their answer with reply_to."
     ))
     def dispatch_turn(
-        text: Text,
+        text: Annotated[Text, Field(description="Only the current user utterance, verbatim; exclude prior replies, transcript labels and host instructions.")],
         history: Annotated[list[Text], Field(max_length=16, description="Earlier user messages in time order.")] | None = None,
         context: Annotated[list[Text], Field(max_length=16, description="Relevant prior assistant replies or project facts.")] | None = None,
         reply_to: ReplyTo | None = None,

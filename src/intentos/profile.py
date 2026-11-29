@@ -162,7 +162,7 @@ class Rule(Record):
 
 
 class Profile:
-    """SQLite-backed versioned preference and blueprint store (zero silent memory rot)."""
+    """SQLite-backed versioned preferences and optional blueprints."""
 
     def __init__(self, path: str | Path | None = None, *, read_only: bool = False):
         self.workspace = Workspace(path, read_only=read_only)
@@ -211,6 +211,16 @@ class Profile:
         row = conn.execute("SELECT COALESCE(MAX(seq), 0) + 1 AS nxt FROM profile_rules").fetchone()
         return f"R{row['nxt']}"
 
+    @staticmethod
+    def _replacement(conn, rule_id: str, scope: str, category: str):
+        old = conn.execute("SELECT scope, category, status FROM profile_rules WHERE id=?", (rule_id,)).fetchone()
+        if old is None:
+            raise Missing(f"待替代的规则不存在：{rule_id}")
+        if old["scope"] != scope or old["category"] != category:
+            raise Conflict("只能替代同一作用域、同一类别的规则")
+        if old["status"] != "active":
+            raise Conflict("待替代规则已不再生效，请重新查看当前规则")
+
     def propose(self, draft: RuleDraft) -> dict:
         if self.read_only:
             raise IntentError("只读连接不能写入偏好规则")
@@ -218,9 +228,7 @@ class Profile:
         with self.workspace.connection(write=True) as conn:
             self._ensure_table(conn)
             if draft.supersedes:
-                old = conn.execute("SELECT status FROM profile_rules WHERE id=?", (draft.supersedes,)).fetchone()
-                if not old:
-                    raise Missing(f"待替代的规则不存在：{draft.supersedes}")
+                self._replacement(conn, draft.supersedes, draft.scope, draft.category)
             rule_id = self._next_id(conn)
             conn.execute(
                 "INSERT INTO profile_rules (id, scope, category, statement, status, source_quotes, supersedes, reason, created_at, updated_at) "
@@ -244,13 +252,15 @@ class Profile:
                 raise Conflict(f"规则 {rule_id} 已作废，如需重新启用请新建提案")
             if row["status"] == "superseded":
                 raise Conflict(f"规则 {rule_id} 已被新版替代")
+            if row["status"] == "active":
+                if supersedes is not None and supersedes != row["supersedes"]:
+                    raise Conflict("已生效规则不能重新指定替代对象，请创建新提案")
+                return self._row_to_rule(row).model_dump()
             target_old = supersedes or row["supersedes"]
             if target_old:
                 if target_old == rule_id:
                     raise IntentError("规则不能替代自身")
-                old = conn.execute("SELECT status FROM profile_rules WHERE id=?", (target_old,)).fetchone()
-                if not old:
-                    raise Missing(f"待替代的旧规则不存在：{target_old}")
+                self._replacement(conn, target_old, row["scope"], row["category"])
                 conn.execute(
                     "UPDATE profile_rules SET status='superseded', reason=?, updated_at=? WHERE id=?",
                     (f"已被 {rule_id} 替代", now, target_old),
@@ -282,12 +292,14 @@ class Profile:
         if self.read_only:
             raise IntentError("只读连接不能写入蓝图偏好")
         blueprint = list_blueprints(name)
-        RuleDraft(category="stack", statement="check", scope=scope, source_quotes=["check"])
+        scope = RuleDraft(category="stack", statement="check", scope=scope, source_quotes=["check"]).scope
         stage_summaries = []
         for stage_key, stage in blueprint["stages"].items():
             items = " / ".join(stage["stack"].values())
             stage_summaries.append(f"{stage['title']}：{items}")
         statement = f"默认采用 {blueprint['title']}（{name}）——" + "；".join(stage_summaries)
+        statement += "。使用边界：" + "；".join(blueprint["guardrails"])
+        statement += "。这是一项默认偏好；当前明确要求与既有项目约束优先，不增加实施或外发授权。"
         if custom_notes and custom_notes.strip():
             statement += f"。补充约定：{custom_notes.strip()}"
         now = _now()
@@ -349,7 +361,7 @@ class Profile:
     def active_statements(self, project_id: str | None = None) -> list[str]:
         return [row["statement"] for row in self.active_rules(project_id)]
 
-    def scan_candidates(self, limit: int = 5) -> list[dict]:
+    def scan_candidates(self, limit: int = 5, *, project_id: str | None = None) -> list[dict]:
         """Distill grounded habit candidates from real historical friction (answers, corrections, repeated constraints)."""
         if not self.path.exists():
             return []
@@ -359,14 +371,27 @@ class Profile:
             ).fetchone()
             if not has_versions:
                 return []
+            intent_ids = None
+            if project_id is not None:
+                has_projects = conn.execute(
+                    "SELECT 1 FROM sqlite_master WHERE type='table' AND name='project_versions'"
+                ).fetchone()
+                if not has_projects:
+                    return []
+                intent_ids = {r[0] for r in conn.execute(
+                    "SELECT DISTINCT json_extract(snapshot, '$.intent_id') FROM project_versions WHERE project=?",
+                    (project_id,),
+                )}
             rows = conn.execute(
-                "SELECT v.snapshot FROM versions v "
+                "SELECT v.intent, v.snapshot FROM versions v "
                 "INNER JOIN (SELECT intent, MAX(rev) AS max_rev FROM versions GROUP BY intent) latest "
                 "ON v.intent = latest.intent AND v.rev = latest.max_rev"
             ).fetchall()
             existing_statements = set()
             if self._has_table(conn):
-                for r in conn.execute("SELECT statement, source_quotes FROM profile_rules WHERE status IN ('proposed','active')"):
+                for r in conn.execute("SELECT scope, statement, source_quotes FROM profile_rules WHERE status IN ('proposed','active')"):
+                    if project_id is not None and r["scope"] not in {"global", f"project:{project_id}"}:
+                        continue
                     existing_statements.add(r["statement"])
                     for q in json.loads(r["source_quotes"]):
                         existing_statements.add(q)
@@ -374,6 +399,8 @@ class Profile:
         friction_quotes: Counter[str] = Counter()
         quote_meta: dict[str, dict] = {}
         for row in rows:
+            if intent_ids is not None and row["intent"] not in intent_ids:
+                continue
             snap = json.loads(row["snapshot"])
             turns = snap.get("turns", [])
             items = snap.get("items", [])
@@ -381,7 +408,7 @@ class Profile:
             for turn in turns:
                 event = turn.get("event")
                 text = (turn.get("text") or "").strip()
-                if event in {"answer", "correct"} and len(text) >= 6 and text not in existing_statements:
+                if event in {"answer", "correction"} and len(text) >= 6 and text not in existing_statements:
                     friction_quotes[text] += 2
                     quote_meta.setdefault(text, {"signal": event, "category": "workflow" if event == "answer" else "boundary"})
             # Repeated constraints across intents indicate durable boundaries.
@@ -399,7 +426,7 @@ class Profile:
             meta = quote_meta[quote]
             candidates.append({
                 "suggested_category": meta["category"],
-                "suggested_scope": "global",
+                "suggested_scope": f"project:{project_id}" if project_id is not None else "global",
                 "statement": quote,
                 "source_quotes": [quote],
                 "signal": meta["signal"],
@@ -422,8 +449,13 @@ class Profile:
         }
         if include_history:
             data["all_rules"] = self.list_rules()
+        if project_id is not None:
+            scopes = {"global", f"project:{project_id}"}
+            for key in ("pending_proposals", "all_rules"):
+                if key in data:
+                    data[key] = [r for r in data[key] if r["scope"] in scopes]
         if include_blueprints:
             data["blueprints"] = list_blueprints()["blueprints"]
         if scan_candidates:
-            data["friction_candidates"] = self.scan_candidates()
+            data["friction_candidates"] = self.scan_candidates(project_id=project_id)
         return data

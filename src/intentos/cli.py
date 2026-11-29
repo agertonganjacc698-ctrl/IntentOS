@@ -208,6 +208,10 @@ def main(argv=None) -> int:
                         print(f"\n[{stage['title']}]")
                         for role, tech in stage["stack"].items():
                             print(f"  - {role}: {tech}")
+                    if data.get("guardrails"):
+                        print("\n使用边界")
+                        for boundary in data["guardrails"]:
+                            print(f"  - {boundary}")
                 return 0
             if action in {"list", "scan"}:
                 prof = Profile(args.db, read_only=True)
