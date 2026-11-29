@@ -22,7 +22,7 @@ def main() -> None:
         with ZipFile(bundle, "w", compression=ZIP_DEFLATED) as archive:
             archive.write(wheel, wheel.name)
             archive.write(project / "README.md", "使用说明.md")
-            archive.write(project / "assets/how-intentos-works.webp", "assets/how-intentos-works.webp")
+            archive.write(project / "assets/workflow.webp", "assets/workflow.webp")
             archive.write(project / "dsh.patch.yml", "dsh.patch.yml")
             archive.write(project / "skills/intentos/SKILL.md", "skills/intentos/SKILL.md")
         bundle.replace(destination)

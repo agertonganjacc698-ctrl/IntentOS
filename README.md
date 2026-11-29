@@ -17,7 +17,7 @@
 
 <br />
 
-![IntentOS Workflow](integrations/mcp/assets/how-intentos-works.webp)
+![IntentOS Workflow](integrations/mcp/assets/workflow.webp)
 
 ---
 
@@ -63,7 +63,7 @@ v1  任务交接
   U1.4  延期项     · Redis 集群支持下个版本再做
 ```
 
-![Intent Decomposition](docs/images/intent-explained.webp)
+![Intent Decomposition](docs/images/intent-decomposition.webp)
 
 | 归类 | 结构化条目 | 给宿主 Agent 的行动边界 | 原话出处 |
 | --- | --- | --- | --- |
