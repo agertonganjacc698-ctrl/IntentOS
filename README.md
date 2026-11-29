@@ -6,12 +6,12 @@
 
 **用大白话直接跟 AI 聊，让 AI 自己对齐工程颗粒度——不脑补加戏、红线不越界、改口不跑偏、换会话不失忆。**
 
-[![Release](https://img.shields.io/github/v/release/agertonganjacc698-ctrl/IntentOS?label=Release&color=2563eb)](https://github.com/agertonganjacc698-ctrl/IntentOS/releases/tag/v0.1.0)
+[![Release](https://img.shields.io/github/v/release/agertonganjacc698-ctrl/IntentOS?label=Release&color=2563eb)](https://github.com/agertonganjacc698-ctrl/IntentOS/releases/tag/v0.2.0)
 [![Python](https://img.shields.io/badge/Python-3.11%2B-3776ab?logo=python&logoColor=white)](pyproject.toml)
 [![MCP](https://img.shields.io/badge/Protocol-MCP%20%7C%20Skill%20%7C%20HTTP-0f766e)](integrations/mcp/README.md)
 [![Local-First](https://img.shields.io/badge/Storage-Local%20SQLite-475569)](#设计原则与适用边界)
 
-[下载 v0.1.0](https://github.com/agertonganjacc698-ctrl/IntentOS/releases/tag/v0.1.0) · [为什么是 IntentOS](#为什么选择-intentos) · [能力导图](#核心能力全景) · [实战案例](#实战案例三轮真实迭代看懂-intentos) · [快速接入](#快速开始) · [MCP 工具](#mcp-工具一览)
+[下载 v0.2.0](https://github.com/agertonganjacc698-ctrl/IntentOS/releases/tag/v0.2.0) · [为什么是 IntentOS](#为什么选择-intentos) · [能力导图](#核心能力全景) · [实战案例](#实战案例三轮真实迭代看懂-intentos) · [快速接入](#快速开始) · [MCP 工具](#mcp-工具一览)
 
 </div>
 
@@ -29,7 +29,8 @@ AI Coding Agent 写代码返工，大多数时候不是模型不够强，而是*
 
 | 真实开发场景 | 直接对话 / 普通提示词扩写 / `AGENTS.md` | 接入 IntentOS 后 |
 | --- | --- | --- |
-| 空泛/许愿式需求（如“做个前端/知识库”“接个支付”“优化性能”“重构代码”“把页面弄高级点”） | AI 随手糊单文件 HTML 交差，或凭主观臆测架构与标准导致大面积返工 | **通用清晰度门禁 + 四维对齐协议**：拦住盲目开工，结合当前领域用大白话确认工程级别、关键方案与完成标准，并附默认推荐 |
+| 空泛/许愿式需求（如“做个前端/类似小红书”“接个支付”“优化性能”“把页面弄高级点”） | AI 随手糊单文件 HTML、盲猜技术栈，或脑补出庞大烂尾半成品 | **通用清晰度门禁 + 四维对齐协议**：拦住盲目开工，用大白话确认工程级别、关键方案与首版不做清单，附默认工程推荐 |
+| 主任务夹带“顺便优化 / 顺手重构”或直接甩报错“修复它” | AI 借机大改十几个无关文件（代码漂移），或用空 `try/catch` / `@ts-ignore` 假修复敷衍 | **自动隔离“顺便项”为待讨论**；报错修复自动注入**找根因、禁吞错/特例敷衍、必验证**护栏；高破坏半径操作先出计划再动 |
 | 用大白话提模糊需求，想让 AI 自己理清颗粒度 | 提示词扩写容易“自作聪明加戏”，把没要求的功能一并改了 | **对齐但不脑补**：让 AI 按协议拆清颗粒度，每条回指原话切片，绝不擅自扩写 |
 | 一句话混杂“现在做 + 红线别动 + 随口问 + 以后做” | 容易顺手重构禁区代码，或擅自实现临时想法 | 自动拆解为 **Now / Boundary / Pending / Later**，逐条绑定原话切片 |
 | 参数或指代不清（如“改成 60”） | 凭猜测直接改代码，改错后返工回滚 | 识别影响交付的关键歧义，**先抛出 1 个精准澄清问题**再动手 |
@@ -114,10 +115,10 @@ v1  任务交接
 
 **1. 安装 `intentos-mcp`**（需提前安装 [uv](https://docs.astral.sh/uv/getting-started/installation/)）
 
-下载并解压 [IntentOS-MCP-0.1.0.zip](https://github.com/agertonganjacc698-ctrl/IntentOS/releases/download/v0.1.0/IntentOS-MCP-0.1.0.zip)，在解压目录运行：
+下载并解压 [IntentOS-MCP-0.2.0.zip](https://github.com/agertonganjacc698-ctrl/IntentOS/releases/download/v0.2.0/IntentOS-MCP-0.2.0.zip)，在解压目录运行：
 
 ```sh
-uv tool install --python 3.12 ./intentos_mcp-0.1.0-py3-none-any.whl
+uv tool install --python 3.12 ./intentos_mcp-0.2.0-py3-none-any.whl
 uv tool dir --bin
 ```
 

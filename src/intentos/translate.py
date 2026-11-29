@@ -38,6 +38,37 @@ AUTO = r"全自动|完全自动|fully automatic"
 BOUNDED_SCOPE = r"(?:仅|只)(?:限于|自动|生成|发送|覆盖|读取|分析)|(?:发布|执行|上线)前.{0,6}确认|(?:人工|手动)确认|only (?:draft|generate|read)|manual approval"
 SPEED = r"快(?:一点儿?|一些|点儿?)?(?:吧|可以吗)?$"
 REFERENT = r"(?:那个|上次的|之前那个|照旧|原来那个|that one|the previous one)"
+CLONE_WISH = (
+    r"(?:(?:我)?(?:要|想|打算|准备|需要)|帮我|给我|请)?\s*(?:做|写|搭|开发|仿|仿写|复制|复刻)(?:一个|一套|个|款)?\s*"
+    r"(?:类似|像|仿照|对标|参考)\s*[\u4e00-\u9fffA-Za-z0-9·_-]{2,16}(?:那样|一样)?的?(?:产品|应用|网站|系统|平台|软件|app|小程序|商城|工具)?"
+    r"|\b(?:build|create|make)\s+(?:a\s+|an\s+)?(?:clone\s+of\s+\w+|\w+\s+clone|(?:app|site|product)\s+like\s+\w+)\b"
+)
+MVP_SCOPED = r"只包含|只做|仅包含|仅做|第一版不|首版不|不要.{1,12}(?:登录|支付|后台|评论)|MVP|非目标|不做"
+SIDE_QUEST = (
+    r"^(?:并(?:且)?|然后|再|也)?\s*(?:顺便|顺手|趁机|一并)\s*(?:把.+?)?"
+    r"(?:优化|重构|整理|清理|美化|润色|改一下|调一下|升级|完善|重写|重做|修一下|处理一下)"
+)
+ERROR_FIX = (
+    r"(?:报错|出错|崩溃|异常|闪退|卡死|白屏|\b500\b|\b404\b|\b403\b|TypeError|ReferenceError|SyntaxError|ValueError|KeyError|AttributeError|Exception|Traceback|Error:|ERR_|TS\d{4}|build\s+failed).{0,100}(?:修|解决|处理|搞定|排查|fix|resolve)"
+    r"|(?:修|修复|修好|解决)(?:一下|下)?(?:这个|那个|上面的?|下面的?)?(?:报错|错误日志|异常|崩溃|故障|crash|failure)"
+)
+HIGH_BLAST_RADIUS = (
+    r"数据库迁移|跑(?:一下)?迁移|删(?:除|掉)(?:旧)?表|清空(?:数据库|数据表)|批量(?:重构|替换|删除|修改)|全(?:项目|仓库|库)(?:重构|替换|改造)"
+    r"|发布到生产|部署到生产|直接(?:上线|部署|发布)|强制推送|\b(?:drop\s+table|force\s+push|reset\s+--hard|db\s+migrate|production\s+deploy)\b"
+)
+CONFIRMED_BLAST = r"已确认(?:执行|方案|计划)|按计划执行|只给方案|先出方案|先看计划|dry.run"
+ANTI_FAKE_FIX_CHECK = (
+    "先复现并定位根本原因，严禁使用空 try/catch 吞错、@ts-ignore/type:ignore 压制"
+    "或硬编码特例敷衍；修复后必须提供实测验证结果。"
+)
+STACK_CHECK = (
+    "动手前先核查当前仓库真实依赖与技术栈配置（如 package.json / pyproject.toml），"
+    "严禁盲猜框架或数据库；如涉及外部密钥或鉴权，密钥只走环境变量不进前端，并补齐异常与加载兜底。"
+)
+UI_PRESERVE_CHECK = (
+    "视觉调整不得破坏现有交互事件绑定、API 调用与状态流；"
+    "交付前核对关键交互仍可正常工作。"
+)
 BROAD_BUILD = (
     r"(?:(?:我)?(?:要|想|打算|准备|需要|希望)|帮我|给我|请)?\s*"
     r"(?:做|写|搭|搭建|开发|建|创建|生成|弄|搞)(?:一个|一套|个|款)?\s*"
@@ -80,6 +111,13 @@ CONCRETE_EDIT_SIGNAL = (
 )
 
 UNDERSPECIFIED_QUESTIONS = {
+    "clone_wish": (
+        "对标成熟产品通常范围太大，第一版你最想先跑通哪 1 个核心闭环？"
+        "同时请说明首版明确先不做什么（例如登录、支付、后台管理），避免做成跑不起来的半成品。"
+    ),
+    "high_blast_radius": (
+        "这项操作影响面较大且可能难以回滚，是否先列出影响范围与执行计划、由你确认后再实际执行？"
+    ),
     "greenfield_build": (
         "你是想先看一个快速演示原型，还是要做成可长期迭代的正式工程？"
         "主要在什么端用（浏览器 / 手机 / 小程序），第一步最想先跑通哪个核心功能？"
@@ -99,12 +137,26 @@ UNDERSPECIFIED_QUESTIONS = {
 }
 
 
+def is_side_quest(text: str) -> bool:
+    return matches(SIDE_QUEST, text.strip())
+
+
+def is_error_fix(text: str) -> bool:
+    if matches(READ_ONLY, text) or matches(ANALYSIS_REQUEST, text):
+        return False
+    return matches(ERROR_FIX, text)
+
+
 def underspecification(text: str, sources: list[str] | tuple[str, ...] = (), utterance: str = "") -> tuple[str, str] | None:
     if matches(READ_ONLY, text) or matches(ANALYSIS_REQUEST, text) or matches(EXPLORE, text):
         return None
-    if matches(VAGUE_PROBLEM, text.strip()) and not sources:
-        return "vague_problem", UNDERSPECIFIED_QUESTIONS["vague_problem"]
     pool = (text, utterance, *sources) if utterance else (text, *sources)
+    if matches(HIGH_BLAST_RADIUS, text) and not any(matches(CONFIRMED_BLAST, src) for src in pool):
+        return "high_blast_radius", UNDERSPECIFIED_QUESTIONS["high_blast_radius"]
+    if matches(VAGUE_PROBLEM, text.strip()) and not sources and not (utterance and is_error_fix(utterance)):
+        return "vague_problem", UNDERSPECIFIED_QUESTIONS["vague_problem"]
+    if matches(CLONE_WISH, text) and not any(matches(MVP_SCOPED, src) for src in pool):
+        return "clone_wish", UNDERSPECIFIED_QUESTIONS["clone_wish"]
     has_locator = any(matches(CONCRETE_LOCATOR, src) for src in (text, utterance) if src)
     has_delivery = any(matches(CONCRETE_DELIVERY, src) for src in pool)
     if matches(BROAD_BUILD, text) and not has_delivery and not has_locator:
@@ -190,7 +242,7 @@ def baseline(quote: str, context: list[str], utterance: str = "") -> tuple[Kind,
         return Kind.LATER, None
     if matches(ANALYSIS_REQUEST, quote) and not matches(r"(?:并|然后|再|后)(?:把.+?)?(?:修|改|执行|实现|发布|写|生成|整理|提交)", quote):
         return Kind.ANALYSIS, None
-    if matches(EXPLORE, quote):
+    if matches(EXPLORE, quote) or is_side_quest(quote):
         return Kind.EXPLORATION, None
     if matches(r"^(?:最好|我倾向|ideally\b|i prefer\b)", quote):
         return Kind.PREFERENCE, None
@@ -219,7 +271,7 @@ def baseline(quote: str, context: list[str], utterance: str = "") -> tuple[Kind,
         return Kind.ANALYSIS, None
     if matches(r"我(?:就)?想|目标是|希望|为了|要解决的是|我(?:刚才)?说的是|我的意思是|i want|\bgoal\b", quote):
         return Kind.GOAL, None
-    if matches(r"太.{1,6}了|现在|目前|感觉|我觉得|当前|很乱|currently|feels\b", quote):
+    if matches(r"太.{1,6}了|现在|目前|感觉|我觉得|当前|很乱|报错|出错|崩溃|TypeError|ReferenceError|SyntaxError|Exception|Traceback|Error:|ERR_|TS\d{4}|currently|feels\b", quote):
         return Kind.FEEDBACK, None
     return Kind.UNKNOWN, None
 
@@ -250,7 +302,7 @@ def apply_readings(items: list[Item], draft: Analysis, sources: dict) -> None:
         item.kind = Kind.ACTION if sequential_action else row.kind
         item.interpretation = None if protected else row.interpretation
         item.context_refs = row.context_refs
-        item.evidence_check = (row.evidence_check or "").strip() or None
+        item.evidence_check = (row.evidence_check or "").strip() or item.evidence_check
         question = (row.question or "").strip()
         if question:
             item.question = question
@@ -283,8 +335,15 @@ def segment_items(text: str, turn: int, context: list[str]) -> list[Item]:
     for index, (start, end) in enumerate(spans(text), start=1):
         quote = text[start:end]
         kind, question = baseline(quote, context, text)
+        evidence_check = None
+        if (is_error_fix(quote) or (is_error_fix(text) and kind == Kind.ACTION)) and not question:
+            evidence_check = ANTI_FAKE_FIX_CHECK
+        elif matches(OPEN_CAPABILITY, quote) and not question and not matches(CONCRETE_LOCATOR, quote):
+            evidence_check = STACK_CHECK
+        elif matches(WISHFUL_QUALITY, quote) and not question and matches(r"页面|界面|前端|样式|视觉|设计|ui|page", quote):
+            evidence_check = UI_PRESERVE_CHECK
         items.append(Item(id=f"U{turn}.{index}", turn=turn, start=start, end=end,
-                          quote=quote, kind=kind, question=question,
+                          quote=quote, kind=kind, question=question, evidence_check=evidence_check,
                           question_impact="scope" if matches(AUTO, quote) else "deliverable"))
     if not items:
         raise IntentError("请提供包含实际内容的原话")

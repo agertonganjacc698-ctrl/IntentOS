@@ -1,6 +1,6 @@
 [project]
 name = "intentos"
-version = "0.1.0"
+version = "0.2.0"
 description = "Source-grounded translation from natural language to agent task briefs"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -14,6 +14,12 @@ dependencies = [
 [project.scripts]
 intentos = "intentos.cli:main"
 
+[dependency-groups]
+dev = ["pytest>=8,<10"]
+
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

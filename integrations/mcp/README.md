@@ -6,10 +6,10 @@
 
 ## 1. 安装 `intentos-mcp`
 
-需要提前安装 [uv](https://docs.astral.sh/uv/getting-started/installation/)。下载并解压 [IntentOS-MCP-0.1.0.zip](https://github.com/agertonganjacc698-ctrl/IntentOS/releases/download/v0.1.0/IntentOS-MCP-0.1.0.zip)，在解压目录运行：
+需要提前安装 [uv](https://docs.astral.sh/uv/getting-started/installation/)。下载并解压 [IntentOS-MCP-0.2.0.zip](https://github.com/agertonganjacc698-ctrl/IntentOS/releases/download/v0.2.0/IntentOS-MCP-0.2.0.zip)，在解压目录运行：
 
 ```sh
-uv tool install --python 3.12 ./intentos_mcp-0.1.0-py3-none-any.whl
+uv tool install --python 3.12 ./intentos_mcp-0.2.0-py3-none-any.whl
 uv tool dir --bin
 ```
 
@@ -82,3 +82,9 @@ PATH="$(uv tool dir --bin):$PATH" dsh --profile headless --patch ./dsh.patch.yml
 > 请用 IntentOS 整理这条需求，先给我任务清单，别动代码。先把 /api/export 加上每分钟限流，别动现有的登录鉴权逻辑。要不要顺便把错误码统一重构一下？Redis 集群支持下个版本再做。
 
 在工具调用记录中看到 `dispatch` 即已接通。完整工具说明与 CLI / HTTP 用法见 [IntentOS 首页](../../README.md)。
+
+## 按需审查
+
+遇到方案取舍、异常原因、目标变更或验收问题时，Agent 可以调用 `review_guide`。空参数返回方法目录；例如 `{"method":"diagnosis"}` 只读取异常归因方法。Agent 根据当前任务选择并用自己的工具查证，简单明确的任务直接处理。
+
+方法涵盖需求与方案、指标与数据、变更与复盘、原型与交互检查。检查结果沿用项目的任务、版本和验收记录；读取方法不会自动执行审查或修改项目。

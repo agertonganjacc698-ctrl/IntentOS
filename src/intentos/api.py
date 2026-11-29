@@ -7,12 +7,13 @@ from fastapi.responses import JSONResponse
 from .domain import Answer, Capture, Conflict, Delivery, IntentError, Missing, ModelUnavailable, Preparation, Replacement
 from .handoff import task_packet
 from .project import ProjectChange, ProjectDelivery, ProjectPreparation, ProjectStart, Projects
+from .review import review_guide
 from .routing import DispatchRequest, dispatch
 from .workspace import Workspace
 
 
 def create_app(database: str | Path | None = None) -> FastAPI:
-    app = FastAPI(title="IntentOS", version="0.1.0", description=(
+    app = FastAPI(title="IntentOS", version="0.2.0", description=(
         "宿主无关的意图和项目任务交接。先读取当前版本；对新原话准备变更并由宿主判断影响，"
         "只有已确认且无需用户选择时才提交。执行者使用自己的工具，逐项交回证据；"
         "无法验证的结果为 null，旧版本交付按原版本记录。权限由宿主管理。"
@@ -20,11 +21,13 @@ def create_app(database: str | Path | None = None) -> FastAPI:
 
     @app.get("/", tags=["discovery"])
     def discover():
-        return {"service": "IntentOS", "version": "0.1.0", "openapi": "/openapi.json",
+        return {"service": "IntentOS", "version": "0.2.0", "openapi": "/openapi.json",
+                "review_methods": "/v1/review-methods",
                 "instructions": "依据 OpenAPI 发现项目接口和输入结构；获取项目当前交接后再执行。"
                 "新消息先准备变更，关键歧义询问用户，确认后按基线版本提交。"
                 "用自己的工具执行，交付时逐项附实际证据，未知结果填 null；"
-                "旧交付保留原版本，宿主自行管理权限。"}
+                "旧交付保留原版本，宿主自行管理权限。"
+                "存在影响结果的审查问题时，按需读取 review_methods 目录及相关方法；简单任务无需加载。"}
 
     @lru_cache(maxsize=1)
     def store() -> Workspace:
@@ -42,6 +45,14 @@ def create_app(database: str | Path | None = None) -> FastAPI:
     @app.post("/v1/prepare")
     def prepare(form: Preparation):
         return store().prepare(form)
+
+    @app.get("/v1/review-methods", tags=["review"])
+    def review_methods():
+        return review_guide()
+
+    @app.get("/v1/review-methods/{method}", tags=["review"])
+    def review_method(method: str):
+        return review_guide(method)
 
     @app.post("/v1/dispatch")
     def dispatch_turn(form: DispatchRequest):

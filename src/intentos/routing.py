@@ -9,7 +9,8 @@ from pydantic import Field, model_validator
 from .domain import Capture, Record, Text
 from .handoff import task_packet
 from .translate import (
-    CONDITIONAL, EXPLORE, NEGATIVE, OPERATION, UNRESOLVED_FEEDBACK, matches, spans, underspecification,
+    CONDITIONAL, EXPLORE, NEGATIVE, OPERATION, UNRESOLVED_FEEDBACK, is_error_fix, is_side_quest,
+    matches, spans, underspecification,
 )
 from .workspace import Workspace
 
@@ -117,10 +118,16 @@ def decide(text: str, history: Sequence[str] = (), context: Sequence[str] = ()) 
     if UNSPECIFIED_EDIT.search(body) and not EXPLICIT_DELIVERY.search(body) and not CHANGE.search(last):
         return Decision(route="ask", reason="这句话既能读成征求建议，也能读成要求动手，交付不同。",
                         question="你想先看优化建议，还是让我直接修改这个地方？")
+    if len(pieces) >= 2 and any(is_side_quest(part) for part in pieces):
+        return Decision(route="translate",
+                        reason="包含“顺便/顺手”附带的宽泛改动，需将主任务与待确认的顺带想法拆分，防止代码漂移。")
     if (len(pieces) <= 2 and not EXPLICIT_DELIVERY.search(body) and not IMITATE.search(body)
             and underspecification(body, [*history, *context])):
         return Decision(route="translate",
-                        reason="需求颗粒度不足，缺少交付形态、关键方案边界或可观察标准，需进入转译层对齐并向用户确认。")
+                        reason="需求颗粒度不足或涉及高影响操作，需进入转译层对齐并向用户确认。")
+    if is_error_fix(body) and not RECORD_ONLY.search(body):
+        return Decision(route="translate",
+                        reason="报错修复需先复现定位根因并验证，禁止吞错或硬编码特例敷衍。")
     if (last and UNRESOLVED_FEEDBACK.search(body) and CHANGE.search(last) and _overlaps(body,last)
             and not RECORD_ONLY.search(last) and not matches(EXPLORE,last)):
         return Decision(route="translate", reason="用户报告上一项改动未显现，需要先核对实际效果。",
