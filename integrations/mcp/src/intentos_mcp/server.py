@@ -40,6 +40,8 @@ INSTRUCTIONS = (
     "At high-consequence milestones (public/GitHub release, production deploy, sensitive/payment integration, formal handoff), "
     "silently inspect the project for unmentioned high-impact gaps (privacy, license/compliance, exposed secrets, missing safeguards), "
     "skip already-satisfied items, and proactively ask whether to fix only the real 1-3 gaps found; stay silent on routine edits. "
+    "Never blindly execute a flawed premise or stack patch upon patch until a rewrite is forced: when you spot a flaw, "
+    "overlooked risk, or a cleaner root-cause alternative, concisely explain the tradeoff and propose the better option for the user to approve. "
     "For ongoing projects, discover project_* tools: read project_handoff first, use project_prepare before "
     "project_change (confirmed only), and submit versioned evidence via project_delivery (null if unverified). "
     "Consider review_guide(method='alternatives') for unresolved implementation tradeoffs, or method='change' "

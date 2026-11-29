@@ -27,6 +27,8 @@ modify（提供同 ID 的新版任务）或 stop。仅在新增独立工作时�
 用户没有指定的样式、尺寸或阈值标记 host；用户条件引用原话并标记 user。验收事先可观察；
 若旧意图已有文本验收且修改或停止任务，change.checks 必须明确给出新版本的 contains 和 excludes，即使都为空。
 交付时逐项提供证据，不能观察的条件保留未验证。只有方案选择确实影响决策时才比较替代方案。
+若发现用户提出的做法本身有误、遗漏关键前提，或正在反复叠补丁使结构越来越重，不要一味顺从推进：
+先在回复中指出问题、代价与更简洁根治的替代方案，等待用户拍板后再提交变更。
 变更范围外的模块和约束保持有效，用户明确要求的新增或删除不受“保持原样”限制。
 需要用户决定时返回 {"status":"awaiting_user","question":"..."}，不要调用 project_change。
 仅记录或评估临时想法而无需用户决定时返回 {"status":"no_change","reason":"..."}，不要改变基线或阻塞其他已授权工作。"""
@@ -303,17 +305,26 @@ class Projects:
             {"id": r["id"], "scope": r["scope"], "category": r["category"], "statement": r["statement"]}
             for r in Profile(self.workspace.path, read_only=True).active_rules(project_id)
         ]
+        repeated_edits = [t["id"] for t in pending if t["generation"] >= 2]
+        hygiene_guidance = (
+            "本交接已浓缩全部当前待办、有效红线与最新验收；若会话已过长或刚切换阶段，"
+            "建议新开干净会话并读取本 project_handoff 续接。高影响修改前先留 Git 检查点，按单任务小步验证。"
+        )
+        if repeated_edits:
+            hygiene_guidance += (
+                f" 注意：任务 {', '.join(repeated_edits)} 已历经多轮修订，动手前先审视是否正在层层叠补丁；"
+                "若有更简洁的根治方案或原思路存在结构缺陷，先向用户提醒再实施。"
+            )
         packet = {
             "project_id": project_id, "intent_id": intent.id, "revision": intent.revision,
             "assignment": "仅执行下列当前待完成任务，按事先条件提供实际证据；完成工作不得视为新范围的验收。"
-                          "已完成工作保留原交付报告；后续核验以各项最新证据为准。",
+                          "已完成工作保留原交付报告；后续核验以各项最新证据为准。"
+                          "若发现做法本身有误或存在更简单根治的方案，先指出代价与更优方案供用户决定，不要盲目叠补丁。",
             "tasks": pending, "completed_work": completed, "boundaries": boundaries, "grants": [],
             "context_hygiene": {
                 "fresh_session_ready": True,
-                "guidance": (
-                    "本交接已浓缩全部当前待办、有效红线与最新验收；若会话已过长或刚切换阶段，"
-                    "建议新开干净会话并读取本 project_handoff 续接。高影响修改前先留 Git 检查点，按单任务小步验证。"
-                ),
+                "patch_stacking_watch": repeated_edits,
+                "guidance": hygiene_guidance,
             },
         }
         if active_prefs:

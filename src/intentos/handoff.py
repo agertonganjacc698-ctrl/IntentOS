@@ -19,7 +19,11 @@ def task_packet(intent: Envelope) -> dict:
     mode = intent.mode
     instructions = {
         "analysis": "给出本轮的分析、结论或方案，遵守下列行动边界。",
-        "task": "根据本轮目标交付结果，具体工具权限由执行宿主判断。",
+        "task": (
+            "根据本轮目标交付结果，具体工具权限由执行宿主判断。"
+            "若发现当前做法本身有缺陷、遗漏关键风险、正在层层叠补丁导致结构变重，"
+            "或存在明显更简单根治的替代方案，先简要对比代价与更优解提醒用户决定，不要盲目顺从硬写。"
+        ),
         "record": "保存这项反馈、偏好或后续事项，当前没有待执行的任务。",
     }
     groups = {label: [item.model_dump() for item in intent.items if item.kind in kinds]
