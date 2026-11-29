@@ -8,7 +8,10 @@ from pydantic import Field, model_validator
 
 from .domain import Capture, Record, Text
 from .handoff import task_packet
-from .translate import CONDITIONAL, EXPLORE, NEGATIVE, OPERATION, UNRESOLVED_FEEDBACK, matches, spans
+from .translate import (
+    BROAD_BUILD_QUESTION, CONDITIONAL, EXPLORE, NEGATIVE, OPERATION, UNRESOLVED_FEEDBACK,
+    WISHFUL_EDIT_QUESTION, is_broad_build, is_wishful_edit, matches, spans,
+)
 from .workspace import Workspace
 
 
@@ -115,6 +118,14 @@ def decide(text: str, history: Sequence[str] = (), context: Sequence[str] = ()) 
     if UNSPECIFIED_EDIT.search(body) and not EXPLICIT_DELIVERY.search(body) and not CHANGE.search(last):
         return Decision(route="ask", reason="这句话既能读成征求建议，也能读成要求动手，交付不同。",
                         question="你想先看优化建议，还是让我直接修改这个地方？")
+    if (len(pieces) <= 2 and not EXPLICIT_DELIVERY.search(body)
+            and is_broad_build(body, [*history, *context])):
+        return Decision(route="ask", reason="需求过于宽泛，缺少交付形态、使用端和首期范围，需先对齐颗粒度。",
+                        question=BROAD_BUILD_QUESTION)
+    if (len(pieces) <= 2 and not EXPLICIT_DELIVERY.search(body) and not IMITATE.search(body)
+            and is_wishful_edit(body, [*history, *context])):
+        return Decision(route="ask", reason="表达偏主观笼统，缺少具体改动点或参考标准，需先对齐预期。",
+                        question=WISHFUL_EDIT_QUESTION)
     if (last and UNRESOLVED_FEEDBACK.search(body) and CHANGE.search(last) and _overlaps(body,last)
             and not RECORD_ONLY.search(last) and not matches(EXPLORE,last)):
         return Decision(route="translate", reason="用户报告上一项改动未显现，需要先核对实际效果。",

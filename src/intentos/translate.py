@@ -38,6 +38,58 @@ AUTO = r"全自动|完全自动|fully automatic"
 BOUNDED_SCOPE = r"(?:仅|只)(?:限于|自动|生成|发送|覆盖|读取|分析)|(?:发布|执行|上线)前.{0,6}确认|(?:人工|手动)确认|only (?:draft|generate|read)|manual approval"
 SPEED = r"快(?:一点儿?|一些|点儿?)?(?:吧|可以吗)?$"
 REFERENT = r"(?:那个|上次的|之前那个|照旧|原来那个|that one|the previous one)"
+BROAD_BUILD = (
+    r"(?:(?:我)?(?:要|想|打算|准备|需要|希望)|帮我|给我|请)?\s*"
+    r"(?:做|写|搭|搭建|开发|建|创建|生成|弄|搞)(?:一个|一套|个|款)?\s*"
+    r"(?:[\u4e00-\u9fffA-Za-z0-9]{0,8}?)?"
+    r"(?:app|应用|前端|后端|网站|网页|官网|系统|平台|小程序|软件|产品|web\s*应用|web\s*项目)"
+    r"|\b(?:build|create|make|develop)\s+(?:me\s+)?(?:an?\s+)?(?:\w+\s+)?(?:app|frontend|backend|website|web\s*app|application|platform)\b"
+)
+CONCRETE_DELIVERY = (
+    r"\b(?:react|vue|next\.?js|nuxt|svelte|angular|vite|typescript|tailwind|flutter|react\s*native"
+    r"|swiftui?|kotlin|electron|tauri|fastapi|django|flask|express|nest\.?js|uni-?app|html|spa|ssr|cli|mcp)\b"
+    r"|单文件|演示原型|正式工程|工程结构|脚手架|现有项目|当前项目|这个仓库|现有代码"
+    r"|(?:浏览器|网页端|移动端|手机端|桌面端|iOS|Android|微信小程序).{0,16}(?:登录|注册|搜索|列表|首页|看板|接口|数据库|数据)"
+)
+WISHFUL_QUALITY = (
+    r"(?:弄|改|做|调|设计|优化|美化|润色|提升|升级)(?:得|的)?(?:更|再)?(?:高级|好看|美观|精致|大气|现代|专业|清爽|舒服|顺手|优雅|酷炫|洋气|像样)(?:一点儿?|一些|点儿?|些)?"
+    r"|(?:整体|全面|顺便|帮我|请)?(?:优化|美化|润色|升级|重做)(?:一下|下)(?:这个|当前|整个)?(?:体验|视觉|界面|页面|前端|样式|风格|效果)?$"
+    r"|\b(?:make\s+(?:it|this(?:\s+\w+)?|the\s+\w+)\s+(?:look\s+)?(?:better|cleaner|nicer|more\s+modern|more\s+polished)|polish\s+(?:this|the)\s+(?:ui|page|design|frontend))\b"
+)
+CONCRETE_EDIT_SIGNAL = (
+    r"按钮|输入框|标题|字号|高度|宽度|间距|边距|颜色|对齐|排序|分组|分页|搜索框|限流|鉴权|接口|字段|报错|崩溃|异常|弹窗|下拉|菜单|列表|图标|气泡|右侧|左侧|顶部|底部|\d+\s*(?:px|%|ms|s|秒|行|个)"
+    r"|按照|照着|参照|参考|类似|风格如下|样例|示例"
+)
+BROAD_BUILD_QUESTION = (
+    "你是想先看一个快速演示原型，还是要做成可长期迭代的正式工程？"
+    "主要在什么端用（浏览器 / 手机 / 小程序），第一步最想先跑通哪个核心功能？"
+)
+WISHFUL_EDIT_QUESTION = (
+    "你最想改善哪一块（比如排版布局、配色字体、信息层次还是操作步骤），"
+    "或者有没有想参考的页面风格？"
+)
+
+
+def is_broad_build(text: str, sources: list[str] | tuple[str, ...] = ()) -> bool:
+    if not matches(BROAD_BUILD, text):
+        return False
+    if matches(READ_ONLY, text) or matches(ANALYSIS_REQUEST, text) or matches(EXPLORE, text):
+        return False
+    if matches(CONCRETE_DELIVERY, text) or any(matches(CONCRETE_DELIVERY, src) for src in sources):
+        return False
+    return True
+
+
+def is_wishful_edit(text: str, sources: list[str] | tuple[str, ...] = ()) -> bool:
+    if not matches(WISHFUL_QUALITY, text):
+        return False
+    if matches(READ_ONLY, text) or matches(ANALYSIS_REQUEST, text) or matches(EXPLORE, text):
+        return False
+    if matches(CONCRETE_EDIT_SIGNAL, text):
+        return False
+    if any(matches(r"参考|样例|示例|风格要求|设计规范|配色|排版", src) for src in sources):
+        return False
+    return True
 
 
 def matches(pattern: str, text: str) -> bool:
@@ -123,6 +175,10 @@ def baseline(quote: str, context: list[str]) -> tuple[Kind, str | None]:
         return Kind.GOAL, "你希望缩短响应时间、操作步骤，还是完成这项工作的时间？"
     if matches(REFERENT, quote) and not any(matches(r"指的是|当前对象|讨论对象|上一版是|上次用的", c) for c in context):
         return Kind.UNKNOWN, "这句话指向哪个对象或之前的哪个版本？"
+    if is_broad_build(quote, context):
+        return Kind.GOAL, BROAD_BUILD_QUESTION
+    if is_wishful_edit(quote, context):
+        return Kind.GOAL, WISHFUL_EDIT_QUESTION
     if matches(PREFERENCE, quote):
         return Kind.PREFERENCE, None
     if matches(r"必须|务必|一定要|至少|不能少于|\bmust\b|\brequired\b", quote):
