@@ -4,14 +4,14 @@
 
 **The Personal Intent, Engineering Guardrail & Context Layer for AI Coding Agents.**
 
-**不会写提示词、不懂技术栈也能稳稳做项目——用大白话跟 AI 聊，让它自动对齐颗粒度、按工程节奏推进，而且越用越懂你。**
+**不必精通提示词或复杂技术栈——用自然语言直接与 AI 对话，自动对齐工程颗粒度、守住改动边界，并在使用中持续沉淀你的个人偏好。**
 
 [![Release](https://img.shields.io/github/v/release/agertonganjacc698-ctrl/IntentOS?label=Release&color=2563eb)](https://github.com/agertonganjacc698-ctrl/IntentOS/releases/tag/v0.3.0)
 [![Python](https://img.shields.io/badge/Python-3.11%2B-3776ab?logo=python&logoColor=white)](pyproject.toml)
 [![MCP](https://img.shields.io/badge/Protocol-MCP%20%7C%20Skill%20%7C%20HTTP-0f766e)](integrations/mcp/README.md)
 [![Local-First](https://img.shields.io/badge/Storage-Local%20SQLite-475569)](#设计原则与适用边界)
 
-[下载 v0.3.0](https://github.com/agertonganjacc698-ctrl/IntentOS/releases/tag/v0.3.0) · [它解决什么痛点](#用-ai-做项目为什么总是半途翻车) · [v0.3.0 核心升级](#v030-新能力越用越懂你的个人工程框架) · [实战案例](#实战案例三轮真实迭代看懂-intentos) · [快速接入](#快速开始) · [MCP 工具](#mcp-工具一览)
+[下载 v0.3.0](https://github.com/agertonganjacc698-ctrl/IntentOS/releases/tag/v0.3.0) · [常见问题与对比](#常见问题与对比) · [个人框架与偏好进化](#个人框架与偏好进化v030) · [实战案例](#实战案例三轮完整迭代) · [快速开始](#快速开始) · [MCP 工具](#mcp-工具一览)
 
 </div>
 
@@ -21,30 +21,30 @@
 
 ---
 
-## 一句话看懂 IntentOS 是什么
+## 概览
 
-你照常在 **Codex、Claude Code、Cursor、DSH** 或自己的 Agent 里用大白话聊天，**IntentOS** 安静地站在你和 AI 中间，帮你把三件最容易翻车的事管起来：
+你照常在 **Codex、Claude Code、Cursor、DSH** 或自研 Agent 中用自然语言提需求，**IntentOS** 位于你和 Agent 之间，负责三件核心事项：
 
-1. **把“大白话/许愿”对齐成能干活的工程指令**：没说清就用大白话问清楚，绝不随手糊一个单文件 HTML 或瞎加戏。
-2. **帮不懂工程和上下文管理的人兜住底线**：小步推进、守住红线、防“顺便优化”改崩旧代码、防 AI 假修复报错；聊久了直接用极简交接包开新会话，不失忆。
-3. **沉淀属于你自己的专属框架与偏好（Looping）**：内置渐进式技术栈蓝图，也能把你每次纠偏和确认过的习惯记在本地——**越用问得越少，换个 AI 工具照样无缝继承**。
+1. **需求颗粒度对齐**：将宽泛口语拆解为可追溯原话的任务与边界；存在关键歧义时用非技术语言先确认，避免随手生成单文件 HTML 或擅自扩写需求。
+2. **工程护栏与上下文管理**：按小步节奏推进、锁死红线、隔离“顺便优化”带来的代码漂移、防止报错被敷衍掩盖；对话变长后可直接凭极简交接包开启干净新会话。
+3. **个人框架与偏好进化（Looping）**：内置渐进式技术栈蓝图，并将经你确认的习惯与纠偏沉淀在本地——后续重复追问越来越少，跨不同 AI 工具无缝共享。
 
-> **IntentOS 不替代你的 AI，也不抢执行权。** 读文件、写代码、跑命令始终由你现有的 Agent 在你的授权下完成；所有记录只存在你本机的 SQLite 数据库里。
+> **IntentOS 不替代现有 Agent，也不接管执行权。** 文件读写、代码修改与命令运行始终由你的宿主 Agent 在授权范围内完成；所有记录仅保存在本机 SQLite 数据库中。
 
 ---
 
-## 用 AI 做项目，为什么总是半途翻车？
+## 常见问题与对比
 
-不管你是第一次做产品的新手，还是天天用 AI 写代码的工程师，踩的坑其实高度一致：
+无论初次使用 AI 搭建项目，还是在已有代码库中进行多轮迭代，高频问题高度一致：
 
-| 常见翻车现场 | 直接跟 AI 聊 / 普通提示词扩写 | 接入 IntentOS v0.3.0 后 |
+| 开发场景 | 直接对话 / 普通提示词扩写 | 接入 IntentOS v0.3.0 后 |
 | --- | --- | --- |
-| **许愿式需求**：*“我要做一个前端 / 类似小红书 / 接个支付”* | AI 随手糊个单文件 `index.html` 交差，或盲猜技术栈做出跑不起来的庞大半成品 | **清晰度门禁 + 四维对齐**：用非技术大白话确认原型还是正式工程、首版不做清单，并给出渐进式默认方案 |
-| **一句话混着好几层意思**：*“先加 A，别动 B，顺便优化 C，D 以后做”* | AI 借“顺便优化”顺手大改十几个无关文件（代码漂移），把原本好好的核心逻辑改崩 | 拆成 **Now / Boundary / Pending / Later**，**“顺便项”自动隔离为待确认**，每条绑定原话编号 |
-| **甩报错修 Bug**：*“报错了 TypeError，修复它”* | AI 用空 `try/catch` 吞错、加 `@ts-ignore` 或写死特例敷衍，陷入越修越崩的死循环 | 自动注入**反假修复护栏**：先复现定位根因、禁止吞错与特例敷衍、修完必须给实测证据 |
-| **高风险操作一句话直干**：*“跑数据库迁移 / 批量重构 / 直接上线”* | 终端型 Agent 直接改炸本地库或覆盖关键配置，难回滚 | **高破坏半径门禁**：未明确确认计划前先拦截，输出影响范围与执行方案再动手 |
-| **不懂工程管理与上下文腐烂**：聊到第 30 轮改主意、换新会话 | AI 忘掉前面定好的红线，新旧要求打架，重复返工 | **原子基线（`v1 → v2`）+ 防腐烂交接**：新会话拉 `project_handoff` 只拿当前待办、有效红线与最新验收 |
-| **换一个 AI 工具就从头调教** | Cursor 里记住的习惯，换到 Codex / Claude Code 全部归零；普通记忆还会新旧冲突 | **跨宿主偏好进化环（Looping）**：从真实纠偏中提炼习惯、经确认生效、改口自动作废旧规，所有 MCP Agent 共享 |
+| **宽泛或对标式需求**：*“我要做一个前端 / 类似小红书 / 接个支付”* | 容易生成单文件 `index.html` 敷衍，或盲猜技术栈产出难以运行的半成品 | **清晰度门禁 + 四维对齐**：用非技术语言确认原型或正式工程、首版不做清单，并给出渐进式默认方案 |
+| **单句混杂多层意图**：*“先加 A，别动 B，顺便优化 C，D 以后做”* | 借“顺便优化”顺手修改十余个无关文件（代码漂移），破坏已有逻辑 | 拆分为 **Now / Boundary / Pending / Later**，**“顺便项”自动隔离为待确认**，逐条绑定原话编号 |
+| **报错修复**：*“报错了 TypeError，修复它”* | 容易用空 `try/catch` 吞错、加 `@ts-ignore` 或硬编码特例敷衍，越改越乱 | 自动注入**反假修复护栏**：先复现定位根因、禁止吞错与特例敷衍、修复后须提供实测证据 |
+| **高破坏半径操作**：*“跑数据库迁移 / 批量重构 / 直接上线”* | 终端型 Agent 直接改动本地库或关键配置，难以回滚 | **高影响确认门禁**：未明确确认方案前先拦截，输出影响范围与计划后再执行 |
+| **长会话上下文腐烂与中途改需求** | 遗忘前期红线、新旧要求互相冲突，反复返工 | **原子基线（`v1 → v2`）+ 防腐烂交接**：新会话读取 `project_handoff`，只加载当前待办、有效红线与最新验收 |
+| **切换 AI 工具后重新调教** | 单个工具的记忆无法跨宿主复用，且新旧偏好容易互相冲突 | **跨宿主偏好进化环**：从真实纠偏中提炼习惯、经确认生效、改口自动作废旧规，所有 MCP Agent 共享 |
 
 ---
 
@@ -54,36 +54,36 @@
 
 ---
 
-## v0.3.0 新能力：越用越懂你的个人工程框架
+## 个人框架与偏好进化（v0.3.0）
 
-### 1. 渐进式技术栈蓝图（没有自己的框架？直接按阶段用）
+### 1. 渐进式技术栈蓝图
 
-很多独立开发者和新手做项目时卡在“不知道怎么选技术栈”，要么太简陋（一个 HTML 凑合），要么一上来配十几个服务直接劝退。IntentOS 内置 **3 套可选渐进式蓝图**（`indie_saas`、`web_app`、`local_service`），**绝不强绑定，用到哪一步再解锁哪一步**：
+面对“不知道如何选技术栈”的痛点，既不能用单文件 HTML 应付，也不应第一天就引入十几个云服务。IntentOS 内置 **3 套可选渐进式蓝图**（`indie_saas`、`web_app`、`local_service`），**不强制绑定，按阶段按需解锁**：
 
-| 阶段 | 以 `indie_saas` 蓝图为例 | 何时启用 |
+| 阶段 | 以 `indie_saas` 蓝图为例 | 适用时机 |
 | --- | --- | --- |
-| **Stage 0 · 起步 MVP** | **GitHub**（版本控制）· **Codex / Claude Code / Cursor**（编码）· **Vercel**（部署）· **Supabase**（后端 + PostgreSQL） | 第一天先跑通 1 个核心闭环，拒绝过度设计 |
+| **Stage 0 · 起步 MVP** | **GitHub**（版本控制）· **Codex / Claude Code / Cursor**（编码）· **Vercel**（部署）· **Supabase**（后端 + PostgreSQL） | 首版先跑通 1 个核心闭环，避免过度设计 |
 | **Stage 1 · 商业化必备** | **Clerk / Supabase Auth**（登录）· **Stripe**（支付）· **Resend**（邮件）· **Upstash Redis**（限流缓存）· **Namecheap + Cloudflare DNS**（域名解析） | 需要真实用户登录、收费或防刷时按需接入 |
 | **Stage 2 · AI 检索与运维** | **Supabase `pgvector` → Pinecone**（向量库）· **PostHog**（数据分析）· **Sentry**（报错监控） | 有真实流量与线上反馈后再启用 |
 
-你可以一键采纳其中一套作为默认框架，也可以随时补充或替换成自己的国内栈 / 公司栈（例如 `uv run intentos profile adopt indie_saas --notes "数据库用自托管 PostgreSQL"`）。
+你可以一键采纳其中一套作为默认框架，也可随时补充或替换成自己的技术栈（例如 `uv run intentos profile adopt indie_saas --notes "数据库用自托管 PostgreSQL"`）。
 
-### 2. 跨 Agent 偏好进化环（越用越聪明，零记忆污染）
+### 2. 跨 Agent 偏好进化环
 
-不同于普通 Agent 偷偷把一次性特例记成永久记忆、导致后期新旧规则打架，IntentOS 的进化环坚持三条铁律：
+为避免普通记忆系统将一次性特例静默固化、导致新旧规则冲突，IntentOS 的偏好进化遵循三条边界：
 
-- **只从真实摩擦里学**：`profile_read(scan_candidates=True)` 自动扫描历史澄清（`answer`）、纠偏（`correct`）和高频红线，提炼带原话出处的候选规则。
-- **经你确认才生效，改口自动覆盖旧规**：状态严格走 `proposed → active → superseded / revoked`，分 **全局习惯（`global`）** 与 **单项目约定（`project:<id>`）**，换方案时旧规则自动标为 `superseded`，绝不精神分裂。
-- **自动注入下一次对话，跨所有 Agent 共享**：生效偏好自动带入 `dispatch` 与 `project_handoff`——第 1 次说“帮我做一个前端”会拦住确认，采纳蓝图后第 2 次直接按你的专属框架对齐，换到 Codex / Claude Code / Cursor 照样生效。
+- **只从真实摩擦中提炼**：`profile_read(scan_candidates=True)` 扫描历史澄清（`answer`）、纠偏（`correct`）与高频红线，生成带原话出处的候选规则。
+- **显式确认生效，改口自动覆盖旧规**：规则状态严格走 `proposed → active → superseded / revoked`，按 **全局（`global`）** 与 **单项目（`project:<id>`）** 隔离；切换方案时旧规则自动标为 `superseded`，避免新旧冲突。
+- **自动注入后续交接，跨宿主共享**：生效偏好自动带入 `dispatch` 与 `project_handoff`——采纳蓝图或确认习惯后，后续同类需求不再重复追问，并在 Codex / Claude Code / Cursor / DSH 之间无缝共享。
 
 ### 3. 上下文防腐烂与按需审查库（`review_guide`）
 
-- **干净会话续接（`context_hygiene`）**：`project_handoff` 天然是一份高信噪比交接卡；聊久了直接开新会话读取它，立刻恢复最新待办、有效红线和验收条件，甩掉几百轮废话。
-- **14 套按需审查方法（`review_guide`）**：含 `engineering_hygiene`（小步垂直切片、Git 检查点、密钥隔离）、`requirements`、`alternatives`、`diagnosis`、`prototype`、`incremental`、`interaction` 等。简单任务零开销跳过，遇到真正影响成败的决策再按需加载，纯只读、不调模型、不写库。
+- **干净会话续接（`context_hygiene`）**：`project_handoff` 是一份精炼的高信噪比交接快照；对话过长或切换阶段时，可直接新开会话拉取它，剔除过期对话干扰。
+- **14 套按需审查方法（`review_guide`）**：包含 `engineering_hygiene`（小步垂直切片、Git 检查点、密钥隔离）、`requirements`、`alternatives`、`diagnosis`、`prototype`、`incremental`、`interaction` 等。简单任务零开销跳过，仅在存在影响结果的判断时按需读取，纯只读、不调模型、不写库。
 
 ---
 
-## 实战案例：三轮真实迭代看懂 IntentOS
+## 实战案例：三轮完整迭代
 
 > 场景：你正在给线上服务的导出接口 `/api/export` 做限流与配额改造。
 
@@ -143,7 +143,7 @@ v1  任务交接
 
 ## 快速开始
 
-### 方式一：3 分钟接入你现有的 Agent（推荐 · MCP + Skill）
+### 方式一：接入现有 Agent（推荐 · MCP + Skill）
 
 适用于 **Codex、Claude Code、Cursor、DSH** 及任何支持本地 `stdio` MCP 的客户端。
 
@@ -206,11 +206,11 @@ PATH="$(uv tool dir --bin):$PATH" dsh --profile headless --patch ./dsh.patch.yml
 
 > **让 AI 日常自动对齐颗粒度**：支持 Agent Skills 的宿主建议一并加载包内 `skills/intentos/SKILL.md`——之后你照常用自然语言跟 AI 正常聊天，它就会在动手改代码前**自动**先调用 IntentOS 对齐颗粒度、遵循你的个人框架并维护项目基线，无需每次手动提醒。
 
-**3. 开新会话试一试**
+**3. 开新会话验证**
 
-- **试一下防许愿对齐**：`请用 IntentOS 处理：我要做一个前端，先帮我对齐方案，别直接写 HTML。`
-- **试一下口语边界拆解**：`请用 IntentOS 整理这条需求，先给我任务清单，别动代码。先把 /api/export 加上每分钟限流，别动现有的登录鉴权逻辑。要不要顺便把错误码统一重构一下？Redis 集群支持下个版本再做。`
-- **试一下采纳个人技术栈蓝图**：`帮我查看 IntentOS 的 indie_saas 渐进式技术栈蓝图，如果合适就帮我采纳为全局默认框架。`
+- **验证宽泛需求对齐**：`请用 IntentOS 处理：我要做一个前端，先帮我对齐方案，别直接写 HTML。`
+- **验证口语边界拆解**：`请用 IntentOS 整理这条需求，先给我任务清单，别动代码。先把 /api/export 加上每分钟限流，别动现有的登录鉴权逻辑。要不要顺便把错误码统一重构一下？Redis 集群支持下个版本再做。`
+- **验证渐进式蓝图采纳**：`帮我查看 IntentOS 的 indie_saas 渐进式技术栈蓝图，如果合适就帮我采纳为全局默认框架。`
 
 ---
 
