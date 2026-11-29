@@ -33,7 +33,7 @@ SIMPLE_READ = re.compile(
     r"(?:plan|report|document|proposal|article|brief)", re.I)
 SEQUENCE = r"^(?:然后|之后|接着|随后|最后|下一步|再(?:把|将|去|做|写|发|提|整|核|汇)|then\b|next\b|finally\b)"
 OPERATION = r"^(?:(?:先|然后|再|接着|随后|最后|请|去|给我)\s*)*(?:(?:把|将).{1,32})?(?:提取|提炼|下载|克隆|汇总|归档|排版|核对|打包|整理|起草|编写|提交|发布)"
-ACTION = r"修好|修复|修改|编辑|重构|改写|起草|撰写|实现|执行|写(?:出|入|一份|一段|个|代码)|做一个|搭建|开发|更新|导出|生成|整理成|翻译|改(?:成|为|一下|回去)|加(?:入|上)|添加|创建|删除|帮我.{0,8}(?:改|做|写|修)|\b(?:fix|build|write|create|update|export|translate|summari[sz]e|implement|add)\b"
+ACTION = r"修好|修复|修改|编辑|重构|改写|起草|撰写|实现|执行|写(?:出|入|一份|一段|个|代码)|做一个|搭(?:建)?|开发|更新|导出|生成|整理成|翻译|改(?:成|为|一下|回去|造)|加(?:入|上)|添加|创建|删除|接入|集成|部署|配置|美化|润色|调整|弄(?:得|成|一下|高|好)?|帮我.{0,16}(?:改|做|写|修|接|弄|配|搭)|\b(?:fix|build|write|create|update|export|translate|summari[sz]e|implement|add|integrate|deploy|polish|refactor)\b"
 AUTO = r"全自动|完全自动|fully automatic"
 BOUNDED_SCOPE = r"(?:仅|只)(?:限于|自动|生成|发送|覆盖|读取|分析)|(?:发布|执行|上线)前.{0,6}确认|(?:人工|手动)确认|only (?:draft|generate|read)|manual approval"
 SPEED = r"快(?:一点儿?|一些|点儿?)?(?:吧|可以吗)?$"
@@ -42,54 +42,81 @@ BROAD_BUILD = (
     r"(?:(?:我)?(?:要|想|打算|准备|需要|希望)|帮我|给我|请)?\s*"
     r"(?:做|写|搭|搭建|开发|建|创建|生成|弄|搞)(?:一个|一套|个|款)?\s*"
     r"(?:[\u4e00-\u9fffA-Za-z0-9]{0,8}?)?"
-    r"(?:app|应用|前端|后端|网站|网页|官网|系统|平台|小程序|软件|产品|web\s*应用|web\s*项目)"
-    r"|\b(?:build|create|make|develop)\s+(?:me\s+)?(?:an?\s+)?(?:\w+\s+)?(?:app|frontend|backend|website|web\s*app|application|platform)\b"
+    r"(?:app|应用|前端|后端|网站|网页|官网|系统|平台|小程序|软件|产品|知识库|客服|博客|后台|大屏|商城|工作流|自动化|机器人|插件|agent|bot|web\s*应用|web\s*项目)"
+    r"|\b(?:build|create|make|develop)\s+(?:me\s+)?(?:an?\s+)?(?:\w+\s+)?(?:app|frontend|backend|website|web\s*app|application|platform|dashboard|workflow|bot|agent)\b"
+)
+OPEN_CAPABILITY = (
+    r"(?:(?:我)?(?:要|想|需要)|帮我|给我|请)?\s*"
+    r"(?:加|加上|添加|增加|做|接入|接|实现|支持|搞|弄|配置|搭|完成|打通|集成|部署)(?:一个|一套|个|一下|下)?\s*"
+    r"(?:[\u4e00-\u9fffA-Za-z0-9]{0,6}?)?"
+    r"(?:登录|注册|鉴权|认证|权限|权限管理|支付|计费|订阅|通知|推送|消息队列|定时任务|全文搜索|搜索系统|导出|导入|文件上传|缓存|数据库|国际化|多语言|多租户|统计|监控|告警|埋点|部署|上线|持续集成|自动化测试|备份|数据同步|大模型|智能体|工作流)"
+    r"|\b(?:add|integrate|implement|set\s+up|deploy)\s+(?:a\s+|an\s+)?(?:auth|authentication|login|rbac|permissions?|payments?|billing|subscriptions?|notifications?|search|export|import|caching|database|i18n|multi-?tenancy|monitoring|ci/cd|deployment|rag|workflow)\b"
+)
+WISHFUL_QUALITY = (
+    r"(?:弄|改|做|调|设计|优化|美化|润色|提升|升级|重构|整理|清理)(?:得|的)?(?:更|再)?(?:高级|好看|美观|精致|大气|现代|专业|清爽|舒服|顺手|优雅|酷炫|洋气|像样|流畅|稳定|安全|智能|好用|简洁|清晰)(?:一点儿?|一些|点儿?|些)?"
+    r"|(?:整体|全面|顺便|帮我|请)?(?:优化|美化|润色|升级|重构|整理|清理|重做|提升|改善|增强)(?:一下|下)?\s*(?:这个|当前|整个|现有)?(?:体验|视觉|界面|页面|前端|样式|风格|效果|性能|速度|安全|安全性|稳定性|代码|结构|架构|模块|项目|流程)?$"
+    r"|\b(?:make\s+(?:it|this(?:\s+\w+)?|the\s+\w+)\s+(?:look\s+|feel\s+|run\s+)?(?:better|cleaner|nicer|faster|safer|smarter|more\s+modern|more\s+polished|more\s+secure)|(?:polish|optimize|refactor|improve|clean\s+up)\s+(?:this|the)\s+(?:ui|page|design|frontend|code|module|architecture|performance|security|app))\b"
+)
+VAGUE_PROBLEM = (
+    r"^(?:请|帮我|给我|你)?\s*(?:修|修复|修好|改|解决|处理|调|看看并修好)(?:一下|下)?\s*"
+    r"(?:这个|那个|当前|这里的?|这块的?)?(?:问题|bug|毛病|故障|异常|报错|这里|这块|它)(?:吧|呗)?$"
+    r"|^(?:please\s+)?(?:fix|solve|handle)\s+(?:this|the)\s+(?:bug|issue|problem|error)$"
 )
 CONCRETE_DELIVERY = (
     r"\b(?:react|vue|next\.?js|nuxt|svelte|angular|vite|typescript|tailwind|flutter|react\s*native"
-    r"|swiftui?|kotlin|electron|tauri|fastapi|django|flask|express|nest\.?js|uni-?app|html|spa|ssr|cli|mcp)\b"
-    r"|单文件|演示原型|正式工程|工程结构|脚手架|现有项目|当前项目|这个仓库|现有代码"
+    r"|swiftui?|kotlin|electron|tauri|fastapi|django|flask|express|nest\.?js|uni-?app|html|spa|ssr|cli|mcp"
+    r"|stripe|paypal|oauth2?|oidc|jwt|saml|postgres(?:ql)?|mysql|sqlite|mongodb|redis|kafka|rabbitmq"
+    r"|docker|k8s|kubernetes|vercel|cloudflare|github\s*actions|aws|s3|csv|xlsx|excel|pdf|json|graphql|grpc)\b"
+    r"|单文件|演示原型|正式工程|工程结构|脚手架|微信支付|支付宝|短信验证码|邮箱登录|单点登录|定时每"
     r"|(?:浏览器|网页端|移动端|手机端|桌面端|iOS|Android|微信小程序).{0,16}(?:登录|注册|搜索|列表|首页|看板|接口|数据库|数据)"
 )
-WISHFUL_QUALITY = (
-    r"(?:弄|改|做|调|设计|优化|美化|润色|提升|升级)(?:得|的)?(?:更|再)?(?:高级|好看|美观|精致|大气|现代|专业|清爽|舒服|顺手|优雅|酷炫|洋气|像样)(?:一点儿?|一些|点儿?|些)?"
-    r"|(?:整体|全面|顺便|帮我|请)?(?:优化|美化|润色|升级|重做)(?:一下|下)(?:这个|当前|整个)?(?:体验|视觉|界面|页面|前端|样式|风格|效果)?$"
-    r"|\b(?:make\s+(?:it|this(?:\s+\w+)?|the\s+\w+)\s+(?:look\s+)?(?:better|cleaner|nicer|more\s+modern|more\s+polished)|polish\s+(?:this|the)\s+(?:ui|page|design|frontend))\b"
+CONCRETE_LOCATOR = (
+    r"(?:/[a-zA-Z0-9._-]+){2,}|\b[\w-]+\.(?:py|ts|tsx|js|jsx|go|rs|java|css|html|sql|ya?ml|json|md)\b|`[^`]+`"
+    r"|\d+\s*(?:px|%|ms|s|秒|分钟|小时|次|行|个|MB|GB|req/min|qps)"
 )
 CONCRETE_EDIT_SIGNAL = (
-    r"按钮|输入框|标题|字号|高度|宽度|间距|边距|颜色|对齐|排序|分组|分页|搜索框|限流|鉴权|接口|字段|报错|崩溃|异常|弹窗|下拉|菜单|列表|图标|气泡|右侧|左侧|顶部|底部|\d+\s*(?:px|%|ms|s|秒|行|个)"
-    r"|按照|照着|参照|参考|类似|风格如下|样例|示例"
-)
-BROAD_BUILD_QUESTION = (
-    "你是想先看一个快速演示原型，还是要做成可长期迭代的正式工程？"
-    "主要在什么端用（浏览器 / 手机 / 小程序），第一步最想先跑通哪个核心功能？"
-)
-WISHFUL_EDIT_QUESTION = (
-    "你最想改善哪一块（比如排版布局、配色字体、信息层次还是操作步骤），"
-    "或者有没有想参考的页面风格？"
+    r"按钮|输入框|标题|字号|高度|宽度|间距|边距|颜色|对齐|排序|分组|分页|搜索框|限流|接口|字段|报错信息|弹窗|下拉|菜单|列表|图标|气泡|右侧|左侧|顶部|底部"
+    r"|按照|照着|参照|参考|类似|风格如下|样例|示例|设计规范"
 )
 
+UNDERSPECIFIED_QUESTIONS = {
+    "greenfield_build": (
+        "你是想先看一个快速演示原型，还是要做成可长期迭代的正式工程？"
+        "主要在什么端用（浏览器 / 手机 / 小程序），第一步最想先跑通哪个核心功能？"
+    ),
+    "open_capability": (
+        "这项能力通常有多种实现路径和边界，你希望覆盖哪些核心场景或规则？"
+        "有没有偏好的方案/服务，还是先由我给出默认工程建议供你确认？"
+    ),
+    "wishful_quality": (
+        "你最想解决哪一块的具体问题（比如排版风格、性能瓶颈、安全边界或代码结构），"
+        "有没有参考样例，改动时有哪些不能破坏的范围？"
+    ),
+    "vague_problem": (
+        "具体是哪一块出现了什么现象（比如报错信息、触发步骤或预期结果），"
+        "我先定位原因再确认改动方案？"
+    ),
+}
 
-def is_broad_build(text: str, sources: list[str] | tuple[str, ...] = ()) -> bool:
-    if not matches(BROAD_BUILD, text):
-        return False
+
+def underspecification(text: str, sources: list[str] | tuple[str, ...] = (), utterance: str = "") -> tuple[str, str] | None:
     if matches(READ_ONLY, text) or matches(ANALYSIS_REQUEST, text) or matches(EXPLORE, text):
-        return False
-    if matches(CONCRETE_DELIVERY, text) or any(matches(CONCRETE_DELIVERY, src) for src in sources):
-        return False
-    return True
-
-
-def is_wishful_edit(text: str, sources: list[str] | tuple[str, ...] = ()) -> bool:
-    if not matches(WISHFUL_QUALITY, text):
-        return False
-    if matches(READ_ONLY, text) or matches(ANALYSIS_REQUEST, text) or matches(EXPLORE, text):
-        return False
-    if matches(CONCRETE_EDIT_SIGNAL, text):
-        return False
-    if any(matches(r"参考|样例|示例|风格要求|设计规范|配色|排版", src) for src in sources):
-        return False
-    return True
+        return None
+    if matches(VAGUE_PROBLEM, text.strip()) and not sources:
+        return "vague_problem", UNDERSPECIFIED_QUESTIONS["vague_problem"]
+    pool = (text, utterance, *sources) if utterance else (text, *sources)
+    has_locator = any(matches(CONCRETE_LOCATOR, src) for src in (text, utterance) if src)
+    has_delivery = any(matches(CONCRETE_DELIVERY, src) for src in pool)
+    if matches(BROAD_BUILD, text) and not has_delivery and not has_locator:
+        if not any(matches(r"现有项目|当前仓库|这个仓库|现有代码", src) for src in pool):
+            return "greenfield_build", UNDERSPECIFIED_QUESTIONS["greenfield_build"]
+    if matches(OPEN_CAPABILITY, text) and not has_delivery and not has_locator:
+        if not any(matches(r"方案|规则|协议|规范|接口|渠道|服务商|架构|流程如下", src) for src in pool):
+            return "open_capability", UNDERSPECIFIED_QUESTIONS["open_capability"]
+    if matches(WISHFUL_QUALITY, text) and not has_locator and not matches(CONCRETE_EDIT_SIGNAL, text):
+        if not any(matches(r"参考|样例|示例|风格要求|设计规范|配色|排版|指标|瓶颈|重构目标", src) for src in sources):
+            return "wishful_quality", UNDERSPECIFIED_QUESTIONS["wishful_quality"]
+    return None
 
 
 def matches(pattern: str, text: str) -> bool:
@@ -148,7 +175,7 @@ def spans(text: str) -> Iterator[tuple[int, int]]:
         index += 1
 
 
-def baseline(quote: str, context: list[str]) -> tuple[Kind, str | None]:
+def baseline(quote: str, context: list[str], utterance: str = "") -> tuple[Kind, str | None]:
     quote = LEADING_LINK.sub("", quote)
     if matches(CONDITIONAL, quote):
         return Kind.CONDITION, None
@@ -175,10 +202,9 @@ def baseline(quote: str, context: list[str]) -> tuple[Kind, str | None]:
         return Kind.GOAL, "你希望缩短响应时间、操作步骤，还是完成这项工作的时间？"
     if matches(REFERENT, quote) and not any(matches(r"指的是|当前对象|讨论对象|上一版是|上次用的", c) for c in context):
         return Kind.UNKNOWN, "这句话指向哪个对象或之前的哪个版本？"
-    if is_broad_build(quote, context):
-        return Kind.GOAL, BROAD_BUILD_QUESTION
-    if is_wishful_edit(quote, context):
-        return Kind.GOAL, WISHFUL_EDIT_QUESTION
+    gap = underspecification(quote, context, utterance)
+    if gap:
+        return Kind.GOAL, gap[1]
     if matches(PREFERENCE, quote):
         return Kind.PREFERENCE, None
     if matches(r"必须|务必|一定要|至少|不能少于|\bmust\b|\brequired\b", quote):
@@ -256,7 +282,7 @@ def segment_items(text: str, turn: int, context: list[str]) -> list[Item]:
     items = []
     for index, (start, end) in enumerate(spans(text), start=1):
         quote = text[start:end]
-        kind, question = baseline(quote, context)
+        kind, question = baseline(quote, context, text)
         items.append(Item(id=f"U{turn}.{index}", turn=turn, start=start, end=end,
                           quote=quote, kind=kind, question=question,
                           question_impact="scope" if matches(AUTO, quote) else "deliverable"))
