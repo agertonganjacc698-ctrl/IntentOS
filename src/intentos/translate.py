@@ -65,6 +65,23 @@ STACK_CHECK = (
     "动手前先核查当前仓库真实依赖与技术栈配置（如 package.json / pyproject.toml），"
     "严禁盲猜框架或数据库；如涉及外部密钥或鉴权，密钥只走环境变量不进前端，并补齐异常与加载兜底。"
 )
+DAY0_TECH_COMPARE_CHECK = (
+    "动手前先核查仓库真实依赖；若属于新搭项目或新增独立子系统，且用户提及的技术或自研做法存在"
+    "明显更省坑、更易上线的现成主流替代方案，先简明对比 2–3 个选项与推荐理由供用户拍板再动工，"
+    "避免做到一半才发现更优工具而被迫中途返工；如涉及密钥或鉴权，密钥只走环境变量不进前端，并补齐异常与加载兜底。"
+)
+MID_BUILD_PIVOT = (
+    r"(?:换成|改用|切换(?:成|到|为)|迁移(?:到|至)|重写(?:成|为)|替换(?:成|为)|改成用)\s*"
+    r"(?:[\u4e00-\u9fffA-Za-z0-9._+-]{0,20}(?:框架|数据库|引擎|技术栈|方案|类库|工具库|架构|前端|后端|服务)|"
+    r"(?:react|vue|next\.?js|nuxt|svelte|angular|vite|astro|remix|tailwind|shadcn|prisma|drizzle|"
+    r"supabase|firebase|postgres(?:ql)?|mysql|mongodb|sqlite|redis|fastapi|django|flask|express|nest\.?js|"
+    r"golang|rust|python|typescript|clerk|auth0|stripe|langchain|langgraph|llamaindex|crewai|autogen|dify|n8n|docker|k8s)\b)"
+    r"|(?:刚?(?:看到|学到|刷到|发现|听说)(?:一个|个|了)?[\u4e00-\u9fffA-Za-z0-9·_-]{0,12}(?:技术|框架|项目|工具|类库|方案|架构|插件|功能))"
+    r".{0,24}(?:换|改|加|接|迁|重写|用上|集成|引入|替换)"
+    r"|\b(?:switch|migrate|rewrite|convert|replace)\b.{1,32}\b(?:to|with|in)\s+"
+    r"(?:react|vue|next\.?js|svelte|tailwind|supabase|firebase|postgres(?:ql)?|mongodb|fastapi|django|rust|go|typescript|clerk|prisma|drizzle|langchain|langgraph)\b"
+)
+CONFIRMED_PIVOT = r"已确认(?:切换|迁移|更换|改用)|旧方案确实(?:不行|卡死|跑不通)|按迁移计划|必须切换|非换不可"
 UI_PRESERVE_CHECK = (
     "视觉调整不得破坏现有交互事件绑定、API 调用与状态流；"
     "交付前核对关键交互仍可正常工作。"
@@ -91,8 +108,8 @@ PROACTIVE_MILESTONE = (
 )
 PROACTIVE_AUDIT_CHECK = (
     "本轮属于高后果里程碑。动手前先用宿主工具静默巡检当前项目，自主发现用户未提及但可能导致"
-    "隐私泄露、合规缺失、安全漏洞或关键缺口的明显缺陷；已达标项不打扰，只列出真实存在的 1–3 个"
-    "高影响缺口，询问用户是否一并补齐后再推进。"
+    "事故或无法上线的明显缺陷（隐私泄露、许可合规、硬编码 localhost 或前端密钥暴露、缺失服务端鉴权/数据库权限规则、"
+    "假数据冒充真实链路或生产构建未过）；已达标项不打扰，只列出真实存在的 1–3 个高影响缺口，询问用户是否一并补齐后再推进。"
 )
 BROAD_BUILD = (
     r"(?:(?:我)?(?:要|想|打算|准备|需要|希望)|帮我|给我|请)?\s*"
@@ -145,11 +162,17 @@ UNDERSPECIFIED_QUESTIONS = {
     ),
     "greenfield_build": (
         "你是想先看一个快速演示原型，还是要做成可长期迭代的正式工程？"
-        "主要在什么端用（浏览器 / 手机 / 小程序），第一步最想先跑通哪个核心功能？"
+        "主要在什么端用（浏览器 / 手机 / 小程序），第一步最想先跑通哪 1 个核心闭环？"
+        "定好后我会先给出最省坑的主流技术选型对比与默认推荐，等你拍板再动工，避免中途换栈返工。"
     ),
     "open_capability": (
         "这项能力通常有多种实现路径和边界，你希望覆盖哪些核心场景或规则？"
-        "有没有偏好的方案/服务，还是先由我给出默认工程建议供你确认？"
+        "动手前我会先对比最省坑的主流现成方案与自研代价供你选择，确定后再实施。"
+    ),
+    "mid_build_pivot": (
+        "中途更换技术栈或临时引入新学到的方案，很容易牵动既有结构、留下兼容坑和死代码。"
+        "当前方案是否真的卡死无法推进？建议先按现有技术栈跑通首版闭环，把这项新技术/灵感记入下一阶段清单；"
+        "若确认现在必须切换，请先由我列出迁移代价、受影响模块和旧代码清理范围后再动工。"
     ),
     "wishful_quality": (
         "你最想解决哪一块的具体问题（比如排版风格、性能瓶颈、安全边界或代码结构），"
@@ -172,12 +195,21 @@ def is_error_fix(text: str) -> bool:
     return matches(ERROR_FIX, text)
 
 
+def is_mid_build_pivot(text: str, sources: list[str] | tuple[str, ...] = ()) -> bool:
+    if matches(READ_ONLY, text) or matches(ANALYSIS_REQUEST, text) or matches(EXPLORE, text):
+        return False
+    pool = (text, *sources)
+    return matches(MID_BUILD_PIVOT, text) and not any(matches(CONFIRMED_PIVOT, src) for src in pool)
+
+
 def underspecification(text: str, sources: list[str] | tuple[str, ...] = (), utterance: str = "") -> tuple[str, str] | None:
     if matches(READ_ONLY, text) or matches(ANALYSIS_REQUEST, text) or matches(EXPLORE, text):
         return None
     pool = (text, utterance, *sources) if utterance else (text, *sources)
     if matches(HIGH_BLAST_RADIUS, text) and not any(matches(CONFIRMED_BLAST, src) for src in pool):
         return "high_blast_radius", UNDERSPECIFIED_QUESTIONS["high_blast_radius"]
+    if matches(MID_BUILD_PIVOT, text) and not any(matches(CONFIRMED_PIVOT, src) for src in pool):
+        return "mid_build_pivot", UNDERSPECIFIED_QUESTIONS["mid_build_pivot"]
     if matches(VAGUE_PROBLEM, text.strip()) and not sources and not (utterance and is_error_fix(utterance)):
         return "vague_problem", UNDERSPECIFIED_QUESTIONS["vague_problem"]
     if matches(CLONE_WISH, text) and not any(matches(MVP_SCOPED, src) for src in pool):
@@ -364,8 +396,8 @@ def segment_items(text: str, turn: int, context: list[str], preferences: Sequenc
         evidence_check = None
         if (is_error_fix(quote) or (is_error_fix(text) and kind == Kind.ACTION)) and not question:
             evidence_check = ANTI_FAKE_FIX_CHECK
-        elif matches(OPEN_CAPABILITY, quote) and not question and not matches(CONCRETE_LOCATOR, quote):
-            evidence_check = STACK_CHECK
+        elif (matches(OPEN_CAPABILITY, quote) or matches(BROAD_BUILD, quote)) and not question and not matches(CONCRETE_LOCATOR, quote):
+            evidence_check = DAY0_TECH_COMPARE_CHECK
         elif matches(WISHFUL_QUALITY, quote) and not question and matches(r"页面|界面|前端|样式|视觉|设计|ui|page", quote):
             evidence_check = UI_PRESERVE_CHECK
         elif matches(EXAMPLE_MARKER, quote) and not question and kind not in {Kind.LATER, Kind.HYPOTHESIS}:
@@ -379,6 +411,11 @@ def segment_items(text: str, turn: int, context: list[str], preferences: Sequenc
                           question_impact="scope" if matches(AUTO, quote) else "deliverable"))
     if not items:
         raise IntentError("请提供包含实际内容的原话")
+    if is_mid_build_pivot(text, grounding) and not any(item.question for item in items):
+        target = next((item for item in items if item.kind in {Kind.ACTION, Kind.GOAL, Kind.REQUIREMENT}), items[-1])
+        if target.kind == Kind.UNKNOWN:
+            target.kind = Kind.GOAL
+        target.question = UNDERSPECIFIED_QUESTIONS["mid_build_pivot"]
     return items
 
 

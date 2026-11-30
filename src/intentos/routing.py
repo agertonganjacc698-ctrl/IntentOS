@@ -11,7 +11,7 @@ from .handoff import task_packet
 from .profile import Profile
 from .translate import (
     CLARITY_DESIGN_REQUEST, CONDITIONAL, EXAMPLE_MARKER, EXPLORE, NEGATIVE, OPERATION, PROACTIVE_MILESTONE,
-    UNRESOLVED_FEEDBACK, is_error_fix, is_side_quest, matches, spans, underspecification,
+    UNRESOLVED_FEEDBACK, is_error_fix, is_mid_build_pivot, is_side_quest, matches, spans, underspecification,
 )
 from .workspace import Workspace
 
@@ -122,6 +122,9 @@ def decide(text: str, history: Sequence[str] = (), context: Sequence[str] = ()) 
     if len(pieces) >= 2 and any(is_side_quest(part) for part in pieces):
         return Decision(route="translate",
                         reason="包含“顺便/顺手”附带的宽泛改动，需将主任务与待确认的顺带想法拆分，防止代码漂移。")
+    if is_mid_build_pivot(body, [*history, *context]) and not RECORD_ONLY.search(body):
+        return Decision(route="translate",
+                        reason="涉及中途更换技术栈或临时引入新方案，需先评估当前方案是否卡死与迁移代价，避免半路换轨烂尾。")
     if (len(pieces) <= 2 and not EXPLICIT_DELIVERY.search(body) and not IMITATE.search(body)
             and underspecification(body, [*history, *context])):
         return Decision(route="translate",

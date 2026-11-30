@@ -12,6 +12,7 @@ from .domain import (
 )
 from .handoff import markdown, task_packet
 from .profile import Profile, RuleDraft, list_blueprints
+from .project import Projects
 from .review import review_guide
 from .routing import DispatchRequest, dispatch
 from .workspace import Workspace
@@ -109,6 +110,9 @@ def parser() -> argparse.ArgumentParser:
     p_rev.add_argument("--json", action="store_true")
     p_scan = profile_sub.add_parser("scan", help="扫描历史澄清与纠偏记录，提取可沉淀的候选习惯")
     p_scan.add_argument("--json", action="store_true")
+    projects = commands.add_parser("projects", help="列出当前库中的项目，可按工作区文件夹路径过滤")
+    projects.add_argument("--workspace", help="可选，按绑定的项目文件夹路径过滤")
+    projects.add_argument("--json", action="store_true")
     serve = commands.add_parser("serve", help="在本机启动 HTTP API")
     serve.add_argument("--port", type=int, default=8765)
     return main
@@ -230,6 +234,18 @@ def main(argv=None) -> int:
                 dump(prof.confirm(args.rule_id, supersedes=args.supersedes))
             elif action == "revoke":
                 dump(prof.revoke(args.rule_id, reason=args.reason))
+            return 0
+        if args.command == "projects":
+            rows = Projects(args.db, read_only=True).list(workspace_root=args.workspace)
+            if args.json:
+                dump(rows)
+            elif not rows:
+                print("暂无匹配的项目。")
+            else:
+                for row in rows:
+                    label = row["name"] or "(未命名)"
+                    folder = row["workspace_root"] or "(未绑定目录)"
+                    print(f"  {row['project_id']}  v{row['revision']}  {label}  [{folder}]  active={row['active_tasks']}")
             return 0
         if args.command == "serve":
             import uvicorn

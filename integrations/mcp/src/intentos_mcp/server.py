@@ -11,7 +11,9 @@ from pydantic import Field, ValidationError
 from ._core.domain import Analysis, Answer, Capture, Conflict, Envelope, IntentError, Preparation, Record, Revision, Text
 from ._core.handoff import task_packet
 from ._core.profile import Profile, RuleCategory, RuleDraft, list_blueprints
-from ._core.project import ProjectChange, ProjectDelivery, ProjectPreparation, ProjectStart, Projects, TaskDraft
+from ._core.project import (
+    ProjectChange, ProjectDelivery, ProjectPreparation, ProjectStart, Projects, TaskDraft, normalize_workspace_root,
+)
 from ._core.review import review_guide
 from ._core.routing import DispatchRequest, decide, dispatch
 from ._core.workspace import Workspace
@@ -42,15 +44,21 @@ INSTRUCTIONS = (
     "skip already-satisfied items, and proactively ask whether to fix only the real 1-3 gaps found; stay silent on routine edits. "
     "Never blindly execute a flawed premise or stack patch upon patch until a rewrite is forced: when you spot a flaw, "
     "overlooked risk, or a cleaner root-cause alternative, concisely explain the tradeoff and propose the better option for the user to approve. "
-    "For ongoing projects, discover project_* tools: read project_handoff first, use project_prepare before "
+    "Build real projects via a walking skeleton first and isolated vertical slices thereafter (proactively compare simpler/better mainstream tech alternatives on Day 0 before coding, "
+    "push back on mid-build shiny-object stack swaps or scope churn by weighing migration cost and parking new ideas for v2 unless the current stack is truly blocked, "
+    "lock shared schemas, reuse existing modules and delete dead code on stopped tasks, explicitly disclose mock vs. real data, "
+    "and break 2-3 round bug doom loops by checkpointing/reverting and resuming in a fresh session via project_handoff). "
+    "For ongoing projects, discover project_* tools: check project_version(workspace_root='<current repo folder>') first to find the right project_id for this folder (bind workspace_root and name on project_start so multiple folders never collide), read project_handoff first, use project_prepare before "
     "project_change (confirmed only), and submit versioned evidence via project_delivery (null if unverified). "
+    "When scope changes, reconcile existing tasks, handoff notes and acceptance: mark withdrawn work as stopped, "
+    "not merely unfinished. If the host tracks work in files, update those records; do not create another tracker just for a review. "
     "Consider review_guide(method='alternatives') for unresolved implementation tradeoffs, or method='change' "
     "when a new requirement affects existing work or acceptance. Skip routine edits and settled decisions. "
     "Reuse equivalent host reviews grounded in current facts instead of repeating them. "
     "Guidance grants no permissions and must not turn preferences or speculation into a baseline. "
     "Use profile_read to inspect active personal/project preferences, optional progressive stack blueprints "
     "(e.g. indie_saas), or recurring friction candidates; use profile_update to propose, confirm, supersede, "
-    "revoke, or adopt a blueprint only with user confirmation so alignment gets sharper across sessions and agents."
+    "revoke, or adopt a blueprint only with user confirmation (put universal personal habits in scope='global' and repo-specific tech stacks in scope='project:<project_id>' so different projects never cross-contaminate)."
 )
 
 
@@ -114,7 +122,7 @@ def handle_turn(path, turn: DispatchRequest, reply_to: ReplyTo | None, analysis:
 
 def create_server(database: str | Path | None = None) -> MCPServer:
     path = database or os.environ.get("INTENTOS_DB") or Path.home() / ".intentos" / "mcp.sqlite3"
-    server = MCPServer("IntentOS", instructions=INSTRUCTIONS, version="0.3.0")
+    server = MCPServer("IntentOS", instructions=INSTRUCTIONS, version="1.0.0")
 
     @server.tool(name="profile_read", description=(
         "Read active personal or project preferences, pending rule proposals, optional progressive stack blueprints "
@@ -182,7 +190,8 @@ def create_server(database: str | Path | None = None) -> MCPServer:
 
     @server.tool(name="review_guide", description=(
         "Read checks when a decision needs review: alternatives compares implementation paths and maintenance costs; "
-        "change checks which existing tasks/acceptance to keep, modify or stop after a requirement changes. "
+        "change checks which existing tasks/acceptance to keep, modify or stop after a requirement changes; "
+        "engineering_hygiene prevents mid-build complexity collapse and checks production readiness. "
         "Skip clear small edits and decisions already settled. Pass one method ID directly, or omit it for the catalog. "
         "Reuse an equivalent host review if its evidence still applies. "
         "The host applies the method to relevant facts. Does not invoke a model, write state or execute work."
@@ -215,12 +224,24 @@ def create_server(database: str | Path | None = None) -> MCPServer:
         except (sqlite3.Error, OSError) as exc:
             raise ToolError("无法读写本机 IntentOS 数据库，请检查 INTENTOS_DB 路径和目录权限。") from exc
 
-    @server.tool(name="project_start", description="Create a project baseline from a confirmed intent and its tasks and predeclared acceptance.")
-    def project_start(capture: Capture, tasks: list[TaskDraft]) -> dict[str, Any]:
+    @server.tool(name="project_start", description=(
+        "Create a project baseline from a confirmed intent and its tasks and predeclared acceptance. "
+        "Pass workspace_root (the current project folder path) and optional name so multiple project folders "
+        "and multiple agents stay isolated and discoverable."
+    ))
+    def project_start(
+        capture: Capture,
+        tasks: list[TaskDraft],
+        name: Text | None = None,
+        workspace_root: Text | None = None,
+    ) -> dict[str, Any]:
         try:
             store = Projects(path)
             intent = store.workspace.capture(capture)
-            return store.start(ProjectStart(intent_id=intent.id, revision=intent.revision, tasks=tasks))
+            return store.start(ProjectStart(
+                intent_id=intent.id, revision=intent.revision, tasks=tasks,
+                name=name, workspace_root=workspace_root,
+            ))
         except (IntentError, ValidationError) as exc:
             raise ToolError(str(exc)) from exc
 
@@ -247,11 +268,26 @@ def create_server(database: str | Path | None = None) -> MCPServer:
         except IntentError as exc:
             raise ToolError(str(exc)) from exc
 
-    @server.tool(name="project_version", description="Inspect a project task and acceptance snapshot, including historical revisions.",
-                 annotations=ToolAnnotations(readOnlyHint=True, destructiveHint=False, idempotentHint=True, openWorldHint=False))
-    def project_version(project_id: str, revision: Revision | None = None) -> dict[str, Any]:
+    @server.tool(name="project_version", description=(
+        "Inspect a project task and acceptance snapshot (including historical revisions), "
+        "or omit project_id to list projects (optionally filtered by workspace_root folder path) "
+        "so agents always bind to the right project for the current folder."
+    ), annotations=ToolAnnotations(readOnlyHint=True, destructiveHint=False, idempotentHint=True, openWorldHint=False))
+    def project_version(
+        project_id: str | None = None,
+        revision: Revision | None = None,
+        workspace_root: str | None = None,
+    ) -> dict[str, Any]:
         try:
-            return Projects(path, read_only=True).get(project_id, revision)
+            store = Projects(path, read_only=True)
+            if project_id is None:
+                if revision is not None:
+                    raise IntentError("指定 revision 时必须提供 project_id")
+                return {
+                    "workspace_root": normalize_workspace_root(workspace_root),
+                    "projects": store.list(workspace_root=workspace_root),
+                }
+            return store.get(project_id, revision)
         except IntentError as exc:
             raise ToolError(str(exc)) from exc
 

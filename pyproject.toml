@@ -1,6 +1,6 @@
 [project]
 name = "intentos"
-version = "0.3.0"
+version = "1.0.0"
 description = "Source-grounded translation from natural language to agent task briefs"
 readme = "README.md"
 license = { text = "Apache-2.0 with Additional Conditions" }

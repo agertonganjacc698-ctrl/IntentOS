@@ -2,15 +2,25 @@
 
 import hashlib
 import json
+import os
 from typing import Literal
 from uuid import uuid4
 
-from pydantic import Field, model_validator
+from pydantic import Field, field_validator, model_validator
 
 from .domain import Conflict, IntentError, Kind, Missing, Record, Replacement, Revision, Text
 from .profile import Profile
-from .translate import segment_items
+from .translate import is_mid_build_pivot, segment_items
 from .workspace import Workspace
+
+
+def normalize_workspace_root(path: str | None) -> str | None:
+    if path is None:
+        return None
+    cleaned = path.strip()
+    if not cleaned:
+        return None
+    return os.path.normpath(os.path.expanduser(cleaned))
 
 
 PROJECT_CHANGE_INSTRUCTIONS = """你是项目宿主，根据当前用户原话、当前项目版本和可见样例判断变更。
@@ -26,9 +36,12 @@ modify（提供同 ID 的新版任务）或 stop。仅在新增独立工作时�
 新版任务的 source_ids 包含本轮行动原话片段 ID；acceptance 写 id、description、origin 和 source_ids。
 用户没有指定的样式、尺寸或阈值标记 host；用户条件引用原话并标记 user。验收事先可观察；
 若旧意图已有文本验收且修改或停止任务，change.checks 必须明确给出新版本的 contains 和 excludes，即使都为空。
-交付时逐项提供证据，不能观察的条件保留未验证。只有方案选择确实影响决策时才比较替代方案。
+交付时逐项提供实测证据，明确区分模拟数据与真实链路（禁止用假数据把真实数据或上线条件标成 passed=true），不能观察的条件保留未验证。只有方案选择确实影响决策时才比较替代方案。
 若发现用户提出的做法本身有误、遗漏关键前提，或正在反复叠补丁使结构越来越重，不要一味顺从推进：
 先在回复中指出问题、代价与更简洁根治的替代方案，等待用户拍板后再提交变更。
+若用户在中途因看到新技术或新项目要求临时换栈或硬塞大功能，先对比当前方案是否真的卡死、迁移代价与破坏面；
+默认建议先按现有技术栈跑通首版闭环，把新灵感以 {"status":"no_change"} 留作下一阶段实验，不盲目半路拆地基。
+涉及共享数据结构或接口契约改动时先核查下游影响；任务标为 stop 时提醒清理遗留死代码，避免代码沉积。
 变更范围外的模块和约束保持有效，用户明确要求的新增或删除不受“保持原样”限制。
 需要用户决定时返回 {"status":"awaiting_user","question":"..."}，不要调用 project_change。
 仅记录或评估临时想法而无需用户决定时返回 {"status":"no_change","reason":"..."}，不要改变基线或阻塞其他已授权工作。"""
@@ -66,6 +79,13 @@ class ProjectStart(Record):
     intent_id: str
     revision: Revision
     tasks: list[TaskDraft] = Field(min_length=1)
+    name: Text | None = None
+    workspace_root: Text | None = None
+
+    @field_validator("workspace_root")
+    @classmethod
+    def clean_workspace_root(cls, value: str | None) -> str | None:
+        return normalize_workspace_root(value)
 
 
 class ProjectPreparation(Record):
@@ -167,6 +187,10 @@ class Projects:
                        "change_type": "baseline", "impacts": [],
                        "tasks": [t.model_dump() | {"generation": intent.revision, "active": True}
                                  for t in form.tasks]}
+            if form.name is not None:
+                project["name"] = form.name
+            if form.workspace_root is not None:
+                project["workspace_root"] = form.workspace_root
             self._save(conn, project)
         return project
 
@@ -226,6 +250,10 @@ class Projects:
                    "change_type": form.change_type, "impacts": impact_rows, "tasks": next_tasks,
                    "change_quote": form.change.text,
                    "change_sources": [{"id": i.id, "quote": i.quote} for i in added_items]}
+        if old.get("name") is not None:
+            project["name"] = old["name"]
+        if old.get("workspace_root") is not None:
+            project["workspace_root"] = old["workspace_root"]
         with self.workspace.connection(write=True) as conn:
             if self._read(conn, project_id)["revision"] != form.base_revision:
                 raise Conflict("项目版本已变化，请重新读取交接")
@@ -238,6 +266,38 @@ class Projects:
         with self.workspace.connection() as conn:
             return self._read(conn, project_id, revision)
 
+    def list(self, *, workspace_root: str | None = None) -> list[dict]:
+        if not self.workspace.path.exists():
+            return []
+        target = normalize_workspace_root(workspace_root)
+        with self.workspace.connection() as conn:
+            has_table = conn.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='project_versions'"
+            ).fetchone()
+            if not has_table:
+                return []
+            rows = conn.execute(
+                "SELECT pv.snapshot FROM project_versions pv "
+                "INNER JOIN (SELECT project, MAX(rev) AS max_rev FROM project_versions GROUP BY project) latest "
+                "ON pv.project = latest.project AND pv.rev = latest.max_rev "
+                "ORDER BY pv.rowid DESC"
+            ).fetchall()
+        results = []
+        for row in rows:
+            snap = json.loads(row["snapshot"])
+            root = normalize_workspace_root(snap.get("workspace_root"))
+            if target is not None and root != target:
+                continue
+            results.append({
+                "project_id": snap["project_id"],
+                "name": snap.get("name"),
+                "workspace_root": root,
+                "revision": snap["revision"],
+                "active_tasks": sum(1 for t in snap["tasks"] if t["active"]),
+                "intent_id": snap["intent_id"],
+            })
+        return results
+
     def prepare_change(self, project_id: str, form: ProjectPreparation):
         with self.workspace.connection() as conn:
             conn.execute("BEGIN")
@@ -248,13 +308,19 @@ class Projects:
         handoff = self.handoff(project_id)
         if handoff["revision"] != project["revision"]:
             raise Conflict("项目版本已变化，请重新准备变更")
-        return {"instruction": PROJECT_CHANGE_INSTRUCTIONS, "change_schema": ProjectChange.model_json_schema(),
-                "input": {"current_quote": form.text,
-                          "new_segments": [i.model_dump() for i in segment_items(form.text, intent.revision + 1, intent.context)],
-                          "old_project": project, "old_quotes": {i.id: i.quote for i in intent.items},
-                          "old_context": {f"C{n}": text for n, text in enumerate(intent.context, 1)},
-                          "old_intent_checks": intent.checks.model_dump(),
-                          "current_handoff": handoff, "visible_examples": form.visible_examples}}
+        prepared = {"instruction": PROJECT_CHANGE_INSTRUCTIONS, "change_schema": ProjectChange.model_json_schema(),
+                    "input": {"current_quote": form.text,
+                              "new_segments": [i.model_dump() for i in segment_items(form.text, intent.revision + 1, intent.context)],
+                              "old_project": project, "old_quotes": {i.id: i.quote for i in intent.items},
+                              "old_context": {f"C{n}": text for n, text in enumerate(intent.context, 1)},
+                              "old_intent_checks": intent.checks.model_dump(),
+                              "current_handoff": handoff, "visible_examples": form.visible_examples}}
+        if is_mid_build_pivot(form.text, intent.context):
+            prepared["pivot_warning"] = (
+                "检测到中途更换技术栈或引入新方案信号：不要盲目顺从迁移！先核实当前方案是否真的卡死、"
+                "列出受影响模块与返工代价，默认建议先跑通首版闭环，把新灵感以 status='no_change' 暂存到下一阶段。"
+            )
+        return prepared
 
     def handoff(self, project_id: str):
         with self.workspace.connection() as conn:
@@ -306,27 +372,51 @@ class Projects:
             for r in Profile(self.workspace.path, read_only=True).active_rules(project_id)
         ]
         repeated_edits = [t["id"] for t in pending if t["generation"] >= 2]
+        circuit_breaker = [
+            t["id"]
+            for t in pending
+            if sum(1 for r in receipts if r["task_id"] == t["id"] and not r["all_passed"]) >= 2
+        ]
+        scope_churn_watch = intent.revision >= 4 and len(pending) > 0
         hygiene_guidance = (
-            "本交接已浓缩全部当前待办、有效红线与最新验收；若会话已过长或刚切换阶段，"
-            "建议新开干净会话并读取本 project_handoff 续接。高影响修改前先留 Git 检查点，按单任务小步验证。"
+            "本交接已浓缩全部当前待办、有效红线与最新验收。建议按垂直切片一次只跑通并实测验证 1 个端到端闭环"
+            "（区分假数据与真实链路、不擅改共享数据结构、优先复用并清理死代码）；每完成 1 个切片或会话变长时，"
+            "建议新开干净会话并读取本 project_handoff 续接。高影响修改前先留 Git 检查点。"
         )
         if repeated_edits:
             hygiene_guidance += (
                 f" 注意：任务 {', '.join(repeated_edits)} 已历经多轮修订，动手前先审视是否正在层层叠补丁；"
                 "若有更简洁的根治方案或原思路存在结构缺陷，先向用户提醒再实施。"
             )
+        if circuit_breaker:
+            hygiene_guidance += (
+                f" 熔断提醒：任务 {', '.join(circuit_breaker)} 已多次交付未通过，请立刻停止在当前污染上下文中继续叠补丁！"
+                "先回滚或保留检查点、用最小复现定位根因，或向用户提出更简洁的替代方案确认后，再新开干净会话续接。"
+            )
+        if scope_churn_watch:
+            hygiene_guidance += (
+                " 范围频繁变轨提醒：当前项目已连续经历多轮需求/方案变更且仍有未完成切片，建议先冻结首版范围、"
+                "把现有核心闭环跑通上线，将新看到的想法或技术暂存至下一阶段清单，避免项目越改越重而烂尾。"
+            )
         packet = {
             "project_id": project_id, "intent_id": intent.id, "revision": intent.revision,
-            "assignment": "仅执行下列当前待完成任务，按事先条件提供实际证据；完成工作不得视为新范围的验收。"
+            "assignment": "仅执行下列当前待完成任务，按事先条件提供实测证据；完成工作不得视为新范围的验收。"
+                          "明确区分模拟数据与真实链路，禁止用假数据冒充真实功能通过。"
                           "已完成工作保留原交付报告；后续核验以各项最新证据为准。"
                           "若发现做法本身有误或存在更简单根治的方案，先指出代价与更优方案供用户决定，不要盲目叠补丁。",
             "tasks": pending, "completed_work": completed, "boundaries": boundaries, "grants": [],
             "context_hygiene": {
                 "fresh_session_ready": True,
                 "patch_stacking_watch": repeated_edits,
+                "circuit_breaker": circuit_breaker,
+                "scope_churn_watch": scope_churn_watch,
                 "guidance": hygiene_guidance,
             },
         }
+        if project.get("name") is not None:
+            packet["name"] = project["name"]
+        if project.get("workspace_root") is not None:
+            packet["workspace_root"] = project["workspace_root"]
         if active_prefs:
             packet["active_preferences"] = active_prefs
         return packet
