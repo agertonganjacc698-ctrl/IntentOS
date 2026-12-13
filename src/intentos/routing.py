@@ -6,12 +6,13 @@ from typing import Literal
 
 from pydantic import Field, model_validator
 
-from .domain import Capture, Record, Text
-from .handoff import task_packet
+from .domain import TASK_KINDS, Analysis, Capture, Envelope, Kind, Preference, Record, Text
+from .handoff import available_analysis, task_packet
+from .operations import OPERATION
 from .profile import Profile
 from .translate import (
-    CLARITY_DESIGN_REQUEST, CONDITIONAL, EXAMPLE_MARKER, EXPLORE, NEGATIVE, OPERATION, PROACTIVE_MILESTONE,
-    UNRESOLVED_FEEDBACK, is_error_fix, is_mid_build_pivot, is_side_quest, matches, spans, underspecification,
+    CLARITY_DESIGN_REQUEST, CONDITIONAL, EXAMPLE_MARKER, EXPLORE, NEGATIVE, PROACTIVE_MILESTONE,
+    UNDECIDED, UNRESOLVED_FEEDBACK, is_error_fix, is_side_quest, matches, segment_items,
 )
 from .workspace import Workspace
 
@@ -47,7 +48,6 @@ CORRECTION = re.compile(r"我说错了|我刚才说错了|我指的是|不是.{1
 CHANGE = re.compile(r"改|调|增|删|移|换|缩|放大|优化|修|固定|导出|更新|显示|隐藏|实现|统一|设置|添加|\b(?:fix|change|set|add|update)\b", re.I)
 RECORD_ONLY = re.compile(r"(?:只(?:是)?|先)记(?:录|下|一下)|记一下就好|不用处理|不用排查|只做记录|just (?:log|record)", re.I)
 BARE_REFERENCE = re.compile(r"^(?:请|就|先)?(?:用|改|处理|做|换成)?(?:之前)?(?:那个|上次那个|原来那个|之前那个|它|照旧)(?:吧|就行|方案)?$", re.I)
-UNDECIDED = re.compile(r"(?:还没|尚未)(?:选定|选好|决定|确定)|(?:方案|人选|对象|范围|口径).{0,6}(?:没定|未定)")
 ACT_NOW = re.compile(r"(?:现在|马上|直接|开始|请)(?:就|开始)?(?:实施|实现|执行|开发|发送|发布|部署|切换|上线)")
 UNSPECIFIED_EDIT = re.compile(r"(?:哪里|哪儿|哪些地方|哪块).{0,10}(?:优化|调整|完善|改进)(?:一下|下)(?:吧|呢)?$")
 EXPLICIT_DELIVERY = re.compile(r"分析|检查|评估|看看|给.{0,4}建议|指出|告诉我|直接改|请实现|先讨论")
@@ -92,7 +92,8 @@ def _overlaps(left, right):
                 any(term[i:i+2] in right for i in range(len(term)-1))) for term in terms)
 
 
-def decide(text: str, history: Sequence[str] = (), context: Sequence[str] = ()) -> Decision:
+def decide(text: str, history: Sequence[str] = (), context: Sequence[str] = (),
+           *, preferences: Sequence[Preference] = ()) -> Decision:
     body = text.strip().rstrip("。.!！?？ ")
     last = history[-1] if history else ""
     if VALUE_ONLY.fullmatch(body):
@@ -104,7 +105,13 @@ def decide(text: str, history: Sequence[str] = (), context: Sequence[str] = ()) 
         return Decision(route="translate", reason="需要结合已给出的材料确认数值属于哪个对象。")
     if BARE_REFERENCE.fullmatch(body) and not (history or context):
         return Decision(route="ask", reason="当前没有可以定位这个指代的材料。", question="你指的是哪个对象或哪一个方案？")
-    pieces = [body[a:b].strip() for a, b in spans(body)]
+    segments = segment_items(text, 1, [*history, *context], preferences)
+    pieces = [item.quote for item in segments]
+    if any(item.question_impact == "authorization" for item in segments):
+        return Decision(route="translate", reason="本轮有需要单独确认的操作。")
+    kinds = {item.kind for item in segments}
+    if kinds & {Kind.READ_ONLY, Kind.CONSTRAINT} and kinds & TASK_KINDS:
+        return Decision(route="translate", reason="需要逐项核对修改请求与只读边界。")
     if RECORD_ONLY.search(body):
         if any(CHANGE.search(part) and not RECORD_ONLY.search(part)
                and not UNRESOLVED_FEEDBACK.search(part) for part in pieces):
@@ -122,13 +129,8 @@ def decide(text: str, history: Sequence[str] = (), context: Sequence[str] = ()) 
     if len(pieces) >= 2 and any(is_side_quest(part) for part in pieces):
         return Decision(route="translate",
                         reason="包含“顺便/顺手”附带的宽泛改动，需将主任务与待确认的顺带想法拆分，防止代码漂移。")
-    if is_mid_build_pivot(body, [*history, *context]) and not RECORD_ONLY.search(body):
-        return Decision(route="translate",
-                        reason="涉及中途更换技术栈或临时引入新方案，需先评估当前方案是否卡死与迁移代价，避免半路换轨烂尾。")
-    if (len(pieces) <= 2 and not EXPLICIT_DELIVERY.search(body) and not IMITATE.search(body)
-            and underspecification(body, [*history, *context])):
-        return Decision(route="translate",
-                        reason="需求颗粒度不足或涉及高影响操作，需进入转译层对齐并向用户确认。")
+    if any(item.question for item in segments) and not IMITATE.search(body):
+        return Decision(route="translate", reason="部分请求仍有影响交付的选择，需要逐项核对。")
     if is_error_fix(body) and not RECORD_ONLY.search(body):
         return Decision(route="translate",
                         reason="报错修复需先复现定位根因并验证，禁止吞错或硬编码特例敷衍。")
@@ -176,33 +178,54 @@ def decide(text: str, history: Sequence[str] = (), context: Sequence[str] = ()) 
     return Decision(route="translate", reason="当前交付方式尚不清楚，需要结合上下文解释原话。")
 
 
+class DispatchPlan:
+    """One snapshot of the request, routing decision and applicable defaults."""
+
+    def __init__(self, request: DispatchRequest, database=None):
+        self.request = request
+        self.database = database
+        self.preferences = Profile(database, read_only=True).preferences()
+        self.sources = [*request.history, *request.context]
+        self.decision = decide(request.text, request.history, request.context,
+                               preferences=self.preferences)
+
+    def direct(self) -> dict:
+        packet = self.request.model_dump(exclude={"engine"}) | {"grants": []}
+        if self.preferences:
+            packet["active_preferences"] = [p.model_dump() for p in self.preferences]
+        return packet
+
+    def capture(self, *, analysis: Analysis | None = None, on_model_response=None) -> Envelope:
+        decision = self.decision
+        form = Capture(text=self.request.text, context=self.sources, analysis=analysis,
+                       engine="host" if analysis else self.request.engine)
+        return Workspace(self.database).capture(
+            form, on_model_response=on_model_response, preferences=self.preferences,
+            routing_question=decision.question,
+            recheck_context=decision.history_refs[-1] if decision.verify_feedback else None)
+
+
+def translated_outcome(intent: Envelope) -> dict:
+    if not intent.pending:
+        return {"route": "translate", "handoff": task_packet(intent)}
+    item = intent.pending[0]
+    result = {"route": "ask", "question": item.question, "handoff": None,
+              "reply_to": {"intent_id": intent.id, "revision": intent.revision, "item_id": item.id}}
+    if packet := available_analysis(intent):
+        result["available_analysis"] = packet
+    return result
+
+
 def dispatch(request: DispatchRequest, database=None, *, on_model_response=None) -> dict:
-    active_prefs = Profile(database, read_only=True).active_rules()
-    pref_statements = [rule["statement"] for rule in active_prefs]
-    decision = decide(request.text, request.history, [*request.context, *pref_statements])
-    response = decision.model_dump() | {"text":request.text, "history":request.history, "context":request.context,
-                                        "handoff":None, "intent_id":None}
-    pref_summary = [{"id": r["id"], "scope": r["scope"], "category": r["category"], "statement": r["statement"]}
-                    for r in active_prefs]
+    plan = DispatchPlan(request, database)
+    decision = plan.decision
+    response = decision.model_dump() | request.model_dump(exclude={"engine"}) | {"handoff": None, "intent_id": None}
     if decision.route == "ask":
         return response
     if decision.route == "direct":
-        handoff = {"text":request.text, "history":request.history, "context":request.context, "grants":[]}
-        if pref_summary:
-            handoff["active_preferences"] = pref_summary
-        response["handoff"] = handoff
+        response["handoff"] = plan.direct()
         return response
-    intent = Workspace(database).capture(
-        Capture(text=request.text, context=[*request.history, *request.context], engine=request.engine),
-        on_model_response=on_model_response,
-        recheck_context=decision.history_refs[-1] if decision.verify_feedback else None,
-        preferences=pref_statements)
+    intent = plan.capture(on_model_response=on_model_response)
     response["intent_id"] = intent.id
-    if intent.pending:
-        response.update(route="ask", reason="转译后仍有会影响交付的用户选择。", question=intent.pending[0].question)
-    else:
-        packet = task_packet(intent)
-        if pref_summary:
-            packet["active_preferences"] = pref_summary
-        response["handoff"] = packet
+    response.update(translated_outcome(intent))
     return response

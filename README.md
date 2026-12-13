@@ -24,14 +24,14 @@
 
 <p>
   <a href="https://github.com/agertonganjacc698-ctrl/IntentOS/stargazers"><img src="https://img.shields.io/github/stars/agertonganjacc698-ctrl/IntentOS?style=flat&color=0f766e&label=Stars" alt="GitHub Stars"></a>
-  <a href="https://github.com/agertonganjacc698-ctrl/IntentOS/releases/tag/v1.0.0"><img src="https://img.shields.io/github/v/release/agertonganjacc698-ctrl/IntentOS?style=flat&color=2563eb&label=Release" alt="Release"></a>
+  <a href="https://github.com/agertonganjacc698-ctrl/IntentOS/releases/tag/v1.1.0"><img src="https://img.shields.io/github/v/release/agertonganjacc698-ctrl/IntentOS?style=flat&color=2563eb&label=Release" alt="Release"></a>
   <a href="pyproject.toml"><img src="https://img.shields.io/badge/Python-3.11%2B-3776ab?style=flat" alt="Python 3.11+"></a>
   <a href="#原则与边界"><img src="https://img.shields.io/badge/Storage-Local%20SQLite-475569?style=flat" alt="Local SQLite"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-Apache--2.0%20with%20conditions-d97706?style=flat" alt="License: Apache-2.0 with conditions"></a>
 </p>
 
 <p>
-  <a href="https://github.com/agertonganjacc698-ctrl/IntentOS/releases/download/v1.0.0/IntentOS-MCP-1.0.0.zip"><img src="https://img.shields.io/badge/DOWNLOAD_v1.0.0-0F766E?style=for-the-badge&logo=github&logoColor=white" alt="Download v1.0.0"></a>
+  <a href="https://github.com/agertonganjacc698-ctrl/IntentOS/releases/download/v1.1.0/IntentOS-MCP-1.1.0.zip"><img src="https://img.shields.io/badge/DOWNLOAD_v1.1.0-0F766E?style=for-the-badge&logo=github&logoColor=white" alt="Download v1.1.0"></a>
   <a href="#快速开始"><img src="https://img.shields.io/badge/QUICK_START-1E293B?style=for-the-badge&logo=terminal&logoColor=white" alt="Quick Start"></a>
   <a href="integrations/mcp/README.md"><img src="https://img.shields.io/badge/SETUP_GUIDE-2563EB?style=for-the-badge&logo=bookstack&logoColor=white" alt="Setup Guide"></a>
 </p>
@@ -46,6 +46,8 @@
 
 ## 项目概况
 
+**[v1.1.0 更新](https://github.com/agertonganjacc698-ctrl/IntentOS/releases/tag/v1.1.0)** · 说“先检查日志，然后清空数据库”时，可以先交接日志检查，清空操作单独等你确认。说“取消”只撤回对应请求。新要求漏派、只读范围冲突或验收值类型错误时，系统会指出具体问题。
+
 **IntentOS** 是一套运行在本地的 AI 编程协作控制层，直接接入 **Cursor、Claude Code、Codex、DSH** 等现有工具使用。
 
 用 AI 写代码，起手很快，难的是把项目稳稳推到可上线——需求改过几轮、对话变长、中途看到新框架想替换，代码很容易越改越重，最后本地能跑却上不了线。IntentOS 位于你和 AI 工具之间，把模糊的口语表达转成可追溯的版本基线，在开工前把关方案、构建中守住边界与节奏、上线前完成静默体检，并按文件夹隔离多个项目。
@@ -54,7 +56,7 @@
   <tr>
     <td width="33%" valign="top">
       <strong>本地运行</strong><br /><br />
-      所有任务、版本与偏好记录仅保存在本机 SQLite，无需账号，无云端上报。
+      任务、版本与偏好保存在本机 SQLite。使用本地规则时无需模型账号。
     </td>
     <td width="33%" valign="top">
       <strong>零权限接管</strong><br /><br />
@@ -85,11 +87,11 @@
   <tr>
     <td width="50%" valign="top">
       <strong>多轮迭代与复杂排错</strong><br /><br />
-      项目做到中后期对话很长，AI 容易遗忘前期约定、改一处坏两处，甚至用假数据或吞掉报错糊弄过关。IntentOS 支持随时凭浓缩交接包开新会话，并在多次失败时触发熔断。
+      项目做到中后期对话很长，AI 容易遗忘前期约定、改一处坏两处，甚至用假数据或吞掉报错糊弄过关。IntentOS 支持随时凭浓缩交接包开新会话，同一代任务连续两次出现明确失败时会提醒你先复现问题。
     </td>
     <td width="50%" valign="top">
       <strong>多文件夹项目与跨工具切换</strong><br /><br />
-      本机同时维护多个不同技术栈的目录，或在 Cursor、Claude Code、Codex 之间来回切换。每个项目自动绑定所在文件夹，通用个人习惯全局生效，单项目技术栈彼此独立。
+      本机同时维护多个不同技术栈的目录，或在 Cursor、Claude Code、Codex 之间来回切换。建项时可将项目绑定到所在文件夹，通用个人习惯全局生效，单项目技术栈彼此独立。
     </td>
   </tr>
 </table>
@@ -116,7 +118,7 @@
     </td>
     <td width="50%" valign="top">
       <strong>实测验收与上线前静默体检</strong><br /><br />
-      修报错查根因、禁吞错，明确区分模拟数据与真实链路；进入发布或部署节点时自动排查密钥、权限规则与生产构建缺口。
+      修报错查根因、禁吞错，明确区分模拟数据与真实链路；发布或部署前提示执行工具核查密钥、权限规则与生产构建。
     </td>
   </tr>
   <tr>
@@ -137,7 +139,7 @@
 | --- | --- | --- |
 | 从零做项目或点名某项技术 | 未经比较直接开写，或交付难以维护的简化版本 | 先确认首版范围，开工前主动对比主流替代方案 |
 | 中途看到新技术想替换 | 照单全收半路拆地基，新旧代码混杂返工 | 先核实旧方案是否受阻与迁移代价，默认把新灵感留给下一版 |
-| 对话变长、改一处坏两处 | 遗忘红线并在污染上下文里叠补丁 | 逐个功能推进、多次失败自动熔断、随时新开干净会话续接 |
+| 对话变长、改一处坏两处 | 遗忘红线并在污染上下文里叠补丁 | 逐个功能推进、连续两次明确失败时提醒、随时新开干净会话续接 |
 | 报错修复与模拟数据 | 吞错敷衍，或拿假数组冒充真实接口已跑通 | 要求根因修复与实测证据，严格区分模拟数据与真实链路 |
 | 发版部署与多项目并行 | 漏掉密钥、数据库权限规则，或多个目录互相串味 | 关键里程碑静默体检；按文件夹绑定项目，规则分层隔离 |
 
@@ -147,10 +149,10 @@
 
 ### 1. 安装
 
-需提前安装 [uv](https://docs.astral.sh/uv/getting-started/installation/)。下载并解压 [IntentOS-MCP-1.0.0.zip](https://github.com/agertonganjacc698-ctrl/IntentOS/releases/download/v1.0.0/IntentOS-MCP-1.0.0.zip)，在解压目录运行：
+需提前安装 [uv](https://docs.astral.sh/uv/getting-started/installation/)。下载并解压 [IntentOS-MCP-1.1.0.zip](https://github.com/agertonganjacc698-ctrl/IntentOS/releases/download/v1.1.0/IntentOS-MCP-1.1.0.zip)，在解压目录运行：
 
 ```sh
-uv tool install --python 3.12 ./intentos_mcp-1.0.0-py3-none-any.whl
+uv tool install --python 3.12 ./intentos_mcp-1.1.0-py3-none-any.whl
 uv tool dir --bin
 ```
 
@@ -236,7 +238,7 @@ v1  任务交接
 
 ### 多文件夹与系统交互
 
-每个项目绑定所在目录，通用习惯与单项目规则分层存放；同一目录多工具协作具备版本并发保护，敏感项目也可按目录指定独立本地数据文件。
+建项时通过 `workspace_root` 指定项目目录，通用习惯与单项目规则分层存放；同一目录多工具协作具备版本并发保护，敏感项目也可按目录指定独立本地数据文件。
 
 ![系统交互架构](docs/images/interaction-sequence-v2.webp)
 
@@ -261,7 +263,7 @@ v1  任务交接
 <details>
 <summary>代码和对话记录会上传到云端吗？</summary>
 
-不会。所有数据仅保存在本机 SQLite 文件中，无需账号，无云端同步与遥测。
+IntentOS 将项目与偏好保存在本机 SQLite。使用本地规则时，分流无需模型请求。选择外部模型转译时，原话和所选上下文会发给配置的模型服务。接入的 AI 工具按其自身设置处理对话与代码。
 
 </details>
 
@@ -310,7 +312,7 @@ uv run intentos serve --port 8765
 
 ## 原则与边界
 
-- **本地优先**：所有数据仅保存在本机 SQLite，跨工具复用仅限同一台电脑。
+- **本地优先**：项目记录保存在本机 SQLite。多个工具指向同一份工作库即可接续。
 - **零执行权限**：不触碰业务代码、不执行命令，只输出结构化对齐结果与检查提示。
 - **可追溯**：未确认的想法不改基线，未确认的偏好不生效，未实测或模拟数据不标为通过。
 

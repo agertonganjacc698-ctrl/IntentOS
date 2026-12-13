@@ -3,13 +3,15 @@
 import hashlib
 import json
 import os
+import re
 from typing import Literal
 from uuid import uuid4
 
-from pydantic import Field, field_validator, model_validator
+from pydantic import Field, StrictBool, field_validator, model_validator
 
-from .domain import Conflict, IntentError, Kind, Missing, Record, Replacement, Revision, Text
+from .domain import BOUNDARY_KINDS, Capture, Conflict, Envelope, IntentError, Kind, Missing, Record, Replacement, Revision, Text
 from .profile import Profile
+from .project_handoff import project_packet
 from .translate import is_mid_build_pivot, segment_items
 from .workspace import Workspace
 
@@ -33,7 +35,7 @@ change_type 使用 requirement（新要求）、supplement（补充）或 correc
 readings 的 context_refs 只能引用旧上下文或保留的旧条目；不要引用本次 replaces 删除的条目，变更依据会另行保存。
 仅已确认变更填写 confirmed=true。所有现有有效任务必须各出现一次影响：continue（保持任务和验收）、
 modify（提供同 ID 的新版任务）或 stop。仅在新增独立工作时填写 add_tasks。不要把已完成任务当作未做。
-新版任务的 source_ids 包含本轮行动原话片段 ID；acceptance 写 id、description、origin 和 source_ids。
+本轮每个新增行动必须出现在新增或修改任务的 source_ids 中。只补充限制时可以继续不冲突的任务。acceptance 写 id、description、origin 和 source_ids。
 用户没有指定的样式、尺寸或阈值标记 host；用户条件引用原话并标记 user。验收事先可观察；
 若旧意图已有文本验收且修改或停止任务，change.checks 必须明确给出新版本的 contains 和 excludes，即使都为空。
 交付时逐项提供实测证据，明确区分模拟数据与真实链路（禁止用假数据把真实数据或上线条件标成 passed=true），不能观察的条件保留未验证。只有方案选择确实影响决策时才比较替代方案。
@@ -101,10 +103,17 @@ class ProjectChange(Record):
     impacts: list[Impact]
     add_tasks: list[TaskDraft] = Field(default_factory=list)
 
+    @field_validator("confirmed", mode="before")
+    @classmethod
+    def explicit_confirmation(cls, value):
+        if value is not True:
+            raise ValueError("确认变更需要布尔值 true")
+        return value
+
 
 class Evidence(Record):
     criterion_id: str
-    passed: bool | None
+    passed: StrictBool | None
     evidence: Text
 
 
@@ -130,6 +139,10 @@ class Projects:
                     id TEXT PRIMARY KEY, project TEXT NOT NULL, rev INTEGER NOT NULL,
                     task TEXT NOT NULL, generation INTEGER NOT NULL, receipt TEXT NOT NULL
                 );
+                CREATE INDEX IF NOT EXISTS projects_by_intent
+                    ON project_versions(json_extract(snapshot, '$.intent_id'));
+                CREATE INDEX IF NOT EXISTS deliveries_by_generation
+                    ON project_deliveries(project, task, generation, rev);
             """)
 
     @staticmethod
@@ -154,20 +167,25 @@ class Projects:
         ids = [task.id for task in tasks]
         if len(ids) != len(set(ids)):
             raise IntentError("任务编号不能重复")
-        sources = {item.id for item in intent.items}
-        actionable = {item.id for item in intent.items if item.kind in
-                      {Kind.ACTION, Kind.REQUIREMENT, Kind.PRIORITY, Kind.GOAL}} - intent.held_actions
+        scope = intent.action_scope
         for task in tasks:
-            if not set(task.source_ids) <= sources:
+            if not set(task.source_ids) <= scope.sources:
                 raise IntentError("任务来源必须指向当前有效的意图片段")
-            if not actionable.intersection(task.source_ids):
+            if not scope.permits(task.source_ids):
                 raise IntentError("任务必须有不受限制的已确认行动或目标作为来源")
             checks = [check.id for check in task.acceptance]
             if len(checks) != len(set(checks)):
                 raise IntentError("同一任务的验收编号不能重复")
             for check in task.acceptance:
-                if not set(check.source_ids) <= sources or (check.origin == "user" and not check.source_ids):
+                if not set(check.source_ids) <= scope.sources or (check.origin == "user" and not check.source_ids):
                     raise IntentError("验收来源无效；用户条件必须引用当前原话")
+
+    @staticmethod
+    def _require_coverage(tasks: list[TaskDraft], required: set[str]) -> None:
+        assigned = {source for task in tasks for source in task.source_ids}
+        missing = required - assigned
+        if missing:
+            raise IntentError("以下行动缺少对应的新增或修改任务：" + "、".join(sorted(missing)))
 
     @staticmethod
     def _ready(intent, *, allow_record=False):
@@ -181,17 +199,31 @@ class Projects:
             self.workspace._guard_base(conn, form.intent_id, form.revision)
             self.workspace._guard_project(conn, form.intent_id)
             intent = self.workspace._read(conn, form.intent_id, form.revision)
-            self._ready(intent)
-            self._validate_tasks(form.tasks, intent)
-            project = {"project_id": uuid4().hex, "intent_id": intent.id, "revision": intent.revision,
-                       "change_type": "baseline", "impacts": [],
-                       "tasks": [t.model_dump() | {"generation": intent.revision, "active": True}
-                                 for t in form.tasks]}
-            if form.name is not None:
-                project["name"] = form.name
-            if form.workspace_root is not None:
-                project["workspace_root"] = form.workspace_root
-            self._save(conn, project)
+            return self._start(conn, intent, form)
+
+    def start_capture(self, capture: Capture, tasks: list[TaskDraft], *, name: str | None = None,
+                      workspace_root: str | None = None):
+        # Inference may be slow. Only hold a write lock for the two snapshots.
+        intent = self.workspace.build_capture(capture)
+        form = ProjectStart(intent_id=intent.id, revision=intent.revision, tasks=tasks,
+                            name=name, workspace_root=workspace_root)
+        with self.workspace.connection(write=True) as conn:
+            self.workspace._save(conn, intent)
+            return self._start(conn, intent, form)
+
+    def _start(self, conn, intent: Envelope, form: ProjectStart):
+        self._ready(intent)
+        self._validate_tasks(form.tasks, intent)
+        self._require_coverage(form.tasks, intent.request_ids)
+        project = {"project_id": uuid4().hex, "intent_id": intent.id, "revision": intent.revision,
+                   "change_type": "baseline", "impacts": [],
+                   "tasks": [t.model_dump() | {"generation": intent.revision, "active": True}
+                             for t in form.tasks]}
+        if form.name is not None:
+            project["name"] = form.name
+        if form.workspace_root is not None:
+            project["workspace_root"] = form.workspace_root
+        self._save(conn, project)
         return project
 
     def change(self, project_id: str, form: ProjectChange):
@@ -209,32 +241,35 @@ class Projects:
         candidate = self.workspace._revision(old["intent_id"], form.change, event)
         stopping_all = bool(form.impacts) and all(i.action == "stop" for i in form.impacts) and not form.add_tasks
         self._ready(candidate, allow_record=stopping_all)
-        added_items = [item for item in candidate.items if item.turn == candidate.revision]
-        permitted = {Kind.ACTION, Kind.REQUIREMENT, Kind.PRIORITY, Kind.GOAL}
-        if any(i.action == "stop" for i in form.impacts):
-            permitted.add(Kind.CONSTRAINT)
-        if not any(item.kind in permitted for item in added_items):
+        added_items = [item for item in candidate.active_items if item.turn == candidate.revision]
+        new_sources = candidate.action_scope.actionable.intersection(item.id for item in added_items)
+        if not new_sources and not any(i.kind in BOUNDARY_KINDS for i in added_items):
             raise Conflict("临时想法或待讨论内容不能自动改变项目基线")
         previous = {t["id"]: t for t in old["tasks"] if t["active"]}
         actions = [impact.task_id for impact in form.impacts]
         if len(actions) != len(set(actions)) or set(actions) != set(previous):
             raise IntentError("必须逐一标明所有有效任务继续、修改或停止")
         new_drafts = [i.task for i in form.impacts if i.task] + form.add_tasks
-        self._validate_tasks(new_drafts, candidate)
+        continued = [TaskDraft.model_validate({k: previous[i.task_id][k] for k in TaskDraft.model_fields})
+                     for i in form.impacts if i.action == "continue"]
+        self._validate_tasks(continued + new_drafts, candidate)
         all_ids = {t["id"] for t in old["tasks"]}
         if any(t.id in all_ids for t in form.add_tasks):
             raise IntentError("新增任务编号已使用")
-        new_sources = {item.id for item in added_items if item.kind in
-                       {Kind.ACTION, Kind.REQUIREMENT, Kind.PRIORITY, Kind.GOAL}} - candidate.held_actions
         if any(not new_sources.intersection(task.source_ids) for task in new_drafts):
             raise IntentError("新增或修改的任务必须引用本次用户原话")
-        old_quotes = {item.id: item.quote for item in old_intent.items}
+        # A stop instruction consumes the replaced source of a stopped task.
+        # It cannot stand in for an unrelated new action in the same turn.
+        retired = {src for i in form.impacts if i.action == "stop" for src in previous[i.task_id]["source_ids"]}
+        stops = {i.id for i in added_items if re.match(r"^(?:请|先)?(?:停止|取消|撤回|放弃|stop\b|cancel\b)", i.quote, re.I)
+                 and retired.intersection(form.change.replaces)}
+        self._require_coverage(new_drafts, (candidate.request_ids & new_sources) - stops)
+        old_quotes = {item.id: item.quote for item in old_intent.active_items}
         next_tasks = [t for t in old["tasks"] if not t["active"]]
         impact_rows = []
         for impact in form.impacts:
             before = previous[impact.task_id]
             if impact.action == "continue":
-                self._validate_tasks([TaskDraft.model_validate({k: before[k] for k in TaskDraft.model_fields})], candidate)
                 after = before
             elif impact.action == "stop":
                 after = before | {"active": False}
@@ -311,7 +346,7 @@ class Projects:
         prepared = {"instruction": PROJECT_CHANGE_INSTRUCTIONS, "change_schema": ProjectChange.model_json_schema(),
                     "input": {"current_quote": form.text,
                               "new_segments": [i.model_dump() for i in segment_items(form.text, intent.revision + 1, intent.context)],
-                              "old_project": project, "old_quotes": {i.id: i.quote for i in intent.items},
+                              "old_project": project, "old_quotes": {i.id: i.quote for i in intent.active_items},
                               "old_context": {f"C{n}": text for n, text in enumerate(intent.context, 1)},
                               "old_intent_checks": intent.checks.model_dump(),
                               "current_handoff": handoff, "visible_examples": form.visible_examples}}
@@ -329,97 +364,44 @@ class Projects:
             intent = self.workspace._read(conn, project["intent_id"])
             if intent.revision != project["revision"]:
                 raise Conflict("意图已单独更新，项目交接需要先协调版本")
-            self._ready(intent, allow_record=not any(t["active"] for t in project["tasks"]))
-            receipts = [json.loads(r["receipt"]) for r in conn.execute(
-                "SELECT receipt FROM project_deliveries WHERE project=? ORDER BY rowid", (project_id,))]
-        sources = {item.id: item.quote for item in intent.items}
-        items = {item.id: item for item in intent.items}
-        pending, completed = [], []
-        for task in project["tasks"]:
-            if not task["active"]:
-                continue
-            matches = [r for r in receipts if r["task_id"] == task["id"] and
-                       r["generation"] == task["generation"]]
-            # A delayed older-version receipt cannot supersede evidence already
-            # recorded against a newer version of the same unchanged task.
-            latest = max(enumerate(matches), key=lambda pair: (pair[1]["revision"], pair[0]))[1] if matches else None
-            if latest and latest["all_passed"]:
-                completed.append({"task_id": task["id"], "work": latest["work"],
-                                  "description": task["description"],
-                                  "delivery_revision": latest["revision"],
-                                  "acceptance_results": [{"criterion_id": r["criterion_id"], "passed": r["passed"],
-                                                          "evidence": r["evidence"],
-                                                          "origin": next(c["origin"] for c in task["acceptance"]
-                                                                         if c["id"] == r["criterion_id"])}
-                                                         for r in latest["results"]]})
-            else:
-                ids = set(task["source_ids"]) | {key for check in task["acceptance"] for key in check["source_ids"]}
-                source_items = [items[key] for key in sorted(ids)]
-                refs = {ref for item in source_items for ref in item.context_refs}
-                referenced_quotes = {key: sources[key] for key in sorted(refs) if key in sources}
-                referenced_context = {ref: intent.context[int(ref[1:]) - 1] for ref in sorted(refs)
-                                      if ref.startswith("C") and ref[1:].isdigit() and
-                                      1 <= int(ref[1:]) <= len(intent.context)}
-                evidence = [{"source_id": item.id, "check": item.evidence_check}
-                            for item in source_items if item.evidence_check]
-                pending.append(task | {"sources": {key: sources[key] for key in sorted(ids)},
-                                       "referenced_quotes": referenced_quotes, "context": referenced_context,
-                                       "evidence_checks": evidence, "latest_delivery": latest})
-        boundaries = [{"id": i.id, "quote": i.quote} for i in intent.items
-                      if i.kind in {Kind.CONSTRAINT, Kind.READ_ONLY, Kind.CONDITION}]
-        active_prefs = [
-            {"id": r["id"], "scope": r["scope"], "category": r["category"], "statement": r["statement"]}
-            for r in Profile(self.workspace.path, read_only=True).active_rules(project_id)
-        ]
-        repeated_edits = [t["id"] for t in pending if t["generation"] >= 2]
-        circuit_breaker = [
-            t["id"]
-            for t in pending
-            if sum(1 for r in receipts if r["task_id"] == t["id"] and not r["all_passed"]) >= 2
-        ]
-        scope_churn_watch = intent.revision >= 4 and len(pending) > 0
-        hygiene_guidance = (
-            "本交接已浓缩全部当前待办、有效红线与最新验收。建议按垂直切片一次只跑通并实测验证 1 个端到端闭环"
-            "（区分假数据与真实链路、不擅改共享数据结构、优先复用并清理死代码）；每完成 1 个切片或会话变长时，"
-            "建议新开干净会话并读取本 project_handoff 续接。高影响修改前先留 Git 检查点。"
-        )
-        if repeated_edits:
-            hygiene_guidance += (
-                f" 注意：任务 {', '.join(repeated_edits)} 已历经多轮修订，动手前先审视是否正在层层叠补丁；"
-                "若有更简洁的根治方案或原思路存在结构缺陷，先向用户提醒再实施。"
+            self._ready(intent, allow_record=True)
+            receipts, modified = self._task_history(conn, project)
+        preferences = Profile(self.workspace.path, read_only=True).preferences(project_id)
+        return project_packet(project, intent, receipts, modified, preferences)
+
+    @staticmethod
+    def _task_history(conn, project):
+        # Two observations per active generation suffice for both the latest
+        # result and the consecutive-failure rule. The full ledger stays intact.
+        active = [(t["id"], t["generation"]) for t in project["tasks"] if t["active"]]
+        rows = conn.execute("""
+            SELECT d.receipt FROM json_each(?) AS task
+            JOIN project_deliveries AS d ON d.rowid IN (
+                SELECT rowid FROM project_deliveries
+                WHERE project=? AND task=json_extract(task.value, '$[0]')
+                  AND generation=json_extract(task.value, '$[1]')
+                ORDER BY rev DESC, rowid DESC LIMIT 2
             )
-        if circuit_breaker:
-            hygiene_guidance += (
-                f" 熔断提醒：任务 {', '.join(circuit_breaker)} 已多次交付未通过，请立刻停止在当前污染上下文中继续叠补丁！"
-                "先回滚或保留检查点、用最小复现定位根因，或向用户提出更简洁的替代方案确认后，再新开干净会话续接。"
-            )
-        if scope_churn_watch:
-            hygiene_guidance += (
-                " 范围频繁变轨提醒：当前项目已连续经历多轮需求/方案变更且仍有未完成切片，建议先冻结首版范围、"
-                "把现有核心闭环跑通上线，将新看到的想法或技术暂存至下一阶段清单，避免项目越改越重而烂尾。"
-            )
-        packet = {
-            "project_id": project_id, "intent_id": intent.id, "revision": intent.revision,
-            "assignment": "仅执行下列当前待完成任务，按事先条件提供实测证据；完成工作不得视为新范围的验收。"
-                          "明确区分模拟数据与真实链路，禁止用假数据冒充真实功能通过。"
-                          "已完成工作保留原交付报告；后续核验以各项最新证据为准。"
-                          "若发现做法本身有误或存在更简单根治的方案，先指出代价与更优方案供用户决定，不要盲目叠补丁。",
-            "tasks": pending, "completed_work": completed, "boundaries": boundaries, "grants": [],
-            "context_hygiene": {
-                "fresh_session_ready": True,
-                "patch_stacking_watch": repeated_edits,
-                "circuit_breaker": circuit_breaker,
-                "scope_churn_watch": scope_churn_watch,
-                "guidance": hygiene_guidance,
-            },
-        }
-        if project.get("name") is not None:
-            packet["name"] = project["name"]
-        if project.get("workspace_root") is not None:
-            packet["workspace_root"] = project["workspace_root"]
-        if active_prefs:
-            packet["active_preferences"] = active_prefs
-        return packet
+            ORDER BY d.rev DESC, d.rowid DESC
+        """, (json.dumps(active), project["project_id"]))
+        recent = {}
+        for row in rows:
+            receipt = json.loads(row["receipt"])
+            recent.setdefault(receipt["task_id"], []).append(receipt)
+
+        # Generation is the revision where the task was added or modified.
+        # Inspect that revision's recorded decision, including for older databases.
+        generations = {generation for _, generation in active if generation > 1}
+        modified = set()
+        if generations:
+            impacts = conn.execute("""
+                SELECT json_extract(impact.value, '$.task_id') AS task
+                FROM project_versions v, json_each(v.snapshot, '$.impacts') AS impact
+                WHERE v.project=? AND v.rev IN (SELECT value FROM json_each(?))
+                  AND json_extract(impact.value, '$.action')='modify'
+            """, (project["project_id"], json.dumps(sorted(generations))))
+            modified = {row["task"] for row in impacts}
+        return recent, modified
 
     def deliver(self, project_id: str, form: ProjectDelivery):
         if not form.work.strip() or any(not r.evidence.strip() for r in form.results):

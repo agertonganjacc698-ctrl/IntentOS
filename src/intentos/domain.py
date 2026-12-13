@@ -1,8 +1,11 @@
 import re
+from dataclasses import dataclass
 from enum import StrEnum
 from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator, model_validator
+
+from .operations import ACTION, CODE_TARGET, FILE_TARGET, OPERATION, WRITE, mentions_target, protected_target
 
 
 Text = Annotated[str, StringConstraints(min_length=1, max_length=16_000)]
@@ -143,6 +146,9 @@ class Turn(Record):
     route: Literal["context_read"] | None = None
 
 
+TASK_KINDS = frozenset({Kind.ACTION, Kind.REQUIREMENT, Kind.PRIORITY, Kind.GOAL})
+BOUNDARY_KINDS = frozenset({Kind.CONSTRAINT, Kind.READ_ONLY, Kind.CONDITION})
+
 class Item(Record):
     id: str
     turn: Revision
@@ -154,11 +160,61 @@ class Item(Record):
     boundary_scope: Literal["analysis_only", "code", "files"] | None = None
     question: str | None = None
     evidence_check: str | None = None
-    question_impact: Literal["scope", "deliverable"] = "deliverable"
+    question_impact: Literal["scope", "deliverable", "authorization"] = "deliverable"
     answered_by: int | None = None
+    withdrawn: bool = False
     # A model's reading stays separate from the user's verbatim quote.
     interpretation: str | None = None
     context_refs: list[str] = Field(default_factory=list)
+
+    @property
+    def requests_operation(self) -> bool:
+        return self.kind == Kind.ACTION or (self.kind in TASK_KINDS and
+               bool(WRITE.search(self.quote) or re.search(ACTION, self.quote, re.I) or re.search(OPERATION, self.quote, re.I)))
+
+    def conflicts_with(self, limits: set[str], targets: set[str]) -> bool:
+        if self.kind not in TASK_KINDS or not (limits or targets):
+            return False
+        if "analysis_only" in limits:
+            return self.requests_operation or self.kind != Kind.GOAL
+        if not WRITE.search(self.quote):
+            return False
+        if limits and (CODE_TARGET.search(self.quote) or ("files" in limits and FILE_TARGET.search(self.quote))):
+            return True
+        return any(mentions_target(self.quote, target) for target in targets)
+
+
+class Preference(Record):
+    id: str
+    scope: str
+    category: str
+    statement: str
+
+
+def active_items(items: list[Item]) -> list[Item]:
+    # Keep the audit trail in the snapshot. Retired requests and their
+    # clarifications must not become instructions for unrelated work.
+    retired = {item.id for item in items if item.withdrawn}
+    if not retired:
+        return items
+    active = []
+    for item in items:
+        if item.id in retired or (item.kind != Kind.ANALYSIS and retired.intersection(item.context_refs)):
+            retired.add(item.id)
+        else:
+            active.append(item)
+    return active
+
+
+@dataclass(frozen=True)
+class ActionScope:
+    sources: set[str]
+    actionable: set[str]
+    held: set[str]
+
+    def permits(self, ids: list[str]) -> bool:
+        return bool(self.actionable.intersection(ids) and not self.held.intersection(ids)
+                    and self.sources.issuperset(ids))
 
 
 class Envelope(Record):
@@ -169,41 +225,52 @@ class Envelope(Record):
     checks: Checks
     turns: list[Turn]
     items: list[Item]
+    active_preferences: list[Preference] = Field(default_factory=list)
+
+    @property
+    def active_items(self) -> list[Item]:
+        return active_items(self.items)
 
     @property
     def pending(self) -> list[Item]:
-        pending = [item for item in self.items if item.question and item.answered_by is None]
-        return sorted(pending, key=lambda item: item.question_impact != "scope")
+        held = self.held_actions
+        pending = [i for i in self.active_items if i.question and i.answered_by is None and i.id not in held]
+        return sorted(pending, key=lambda item: item.question_impact == "deliverable")
+
+    @property
+    def action_scope(self) -> ActionScope:
+        active = self.active_items
+        limits = {i.boundary_scope or "analysis_only" for i in active if i.kind == Kind.READ_ONLY}
+        targets = {name for i in active if i.kind == Kind.CONSTRAINT and (name := protected_target(i.quote))}
+        held = {i.id for i in active if i.conflicts_with(limits, targets)}
+        eligible = {i.id for i in active if i.kind in TASK_KINDS} - held
+        return ActionScope({i.id for i in active}, eligible, held)
 
     @property
     def held_actions(self) -> set[str]:
-        boundaries = {item.boundary_scope or "analysis_only" for item in self.items if item.kind == Kind.READ_ONLY}
-        if not boundaries:
-            return set()
-        code_edit = (r"(?:修改|修复|更新|编辑|重构|改动|删除|实现|替换|改写).{0,18}"
-                     r"(?:代码|源码|组件|函数|脚本|依赖|接口|程序)|(?:写|改)(?:一[个段份])?(?:代码|脚本)"
-                     r"|\b(?:edit|change|update|modify|refactor|fix)\b.{0,18}\b(?:code|component|function|script)\b")
-        file_edit = r"保存到|写入|落盘|覆盖|导出到|(?:修改|删除|编辑|更新).{0,12}文件|\b(?:edit|modify|delete|overwrite)\b.{0,15}\bfiles?\b"
-        held = set()
-        for item in self.items:
-            if item.kind != Kind.ACTION:
-                continue
-            if ("analysis_only" in boundaries or re.search(code_edit, item.quote, re.I)
-                    or ("files" in boundaries and re.search(file_edit, item.quote, re.I))):
-                held.add(item.id)
-        return held
+        return self.action_scope.held
+
+    @property
+    def request_ids(self) -> set[str]:
+        # Clarifications ground the original request. A bare answer such as a
+        # page name does not create another task of its own.
+        answers = {t.number for t in self.turns if t.event == "answer"}
+        return self.action_scope.actionable - {i.id for i in self.active_items if i.turn in answers and i.kind == Kind.GOAL}
 
     @property
     def mode(self) -> Literal["clarify", "analysis", "task", "record"]:
         if self.pending:
             return "clarify"
-        kinds = {item.kind for item in self.items}
+        kinds = {item.kind for item in self.active_items}
         if kinds <= {Kind.LATER, Kind.FEEDBACK, Kind.PREFERENCE, Kind.CONSTRAINT}:
             return "record"
-        actions = {item.id for item in self.items if item.kind == Kind.ACTION}
-        if kinds & {Kind.READ_ONLY, Kind.ANALYSIS} and not (actions - self.held_actions):
+        allowed = self.action_scope.actionable
+        requests = [i for i in self.active_items if i.id in allowed]
+        if any(i.requests_operation for i in requests):
+            return "task"
+        if kinds & {Kind.READ_ONLY, Kind.ANALYSIS}:
             return "analysis"
-        return "task" if kinds & {Kind.ACTION, Kind.REQUIREMENT, Kind.PRIORITY} else "analysis"
+        return "task" if any(i.kind in {Kind.REQUIREMENT, Kind.PRIORITY} for i in requests) else "analysis"
 
     def view(self) -> dict:
         return self.model_dump() | {

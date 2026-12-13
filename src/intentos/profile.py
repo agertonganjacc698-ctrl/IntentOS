@@ -8,11 +8,11 @@ from collections import Counter
 from copy import deepcopy
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Literal
+from typing import Annotated, Literal
 
-from pydantic import Field, field_validator
+from pydantic import AfterValidator, Field
 
-from .domain import Conflict, IntentError, Missing, Record, Text
+from .domain import Conflict, IntentError, Missing, Preference, Record, Text
 from .workspace import Workspace
 
 RuleCategory = Literal["stack", "boundary", "style", "workflow", "vocabulary"]
@@ -131,22 +131,22 @@ def list_blueprints(name: str | None = None) -> dict:
     return deepcopy(BLUEPRINTS[name])
 
 
+def normalize_scope(value: str) -> str:
+    cleaned = value.strip()
+    if cleaned == "global" or (cleaned.startswith("project:") and cleaned.removeprefix("project:").strip()):
+        return cleaned
+    raise IntentError("scope 须为 'global' 或 'project:<project_id>'")
+
+
+Scope = Annotated[str, AfterValidator(normalize_scope)]
+
+
 class RuleDraft(Record):
     category: RuleCategory
     statement: Text
-    scope: str = "global"
+    scope: Scope = "global"
     source_quotes: list[Text] = Field(min_length=1, max_length=8)
     supersedes: str | None = None
-
-    @field_validator("scope")
-    @classmethod
-    def valid_scope(cls, value: str) -> str:
-        cleaned = value.strip()
-        if cleaned == "global":
-            return cleaned
-        if cleaned.startswith("project:") and len(cleaned) > len("project:"):
-            return cleaned
-        raise ValueError("scope 须为 'global' 或 'project:<project_id>'")
 
 
 class Rule(Record):
@@ -293,7 +293,7 @@ class Profile:
         if self.read_only:
             raise IntentError("只读连接不能写入蓝图偏好")
         blueprint = list_blueprints(name)
-        scope = RuleDraft(category="stack", statement="check", scope=scope, source_quotes=["check"]).scope
+        scope = normalize_scope(scope)
         stage_summaries = []
         for stage_key, stage in blueprint["stages"].items():
             items = " / ".join(stage["stack"].values())
@@ -358,6 +358,10 @@ class Profile:
                 scopes,
             ).fetchall()
             return [self._row_to_rule(row).model_dump() for row in rows]
+
+    def preferences(self, project_id: str | None = None) -> list[Preference]:
+        return [Preference.model_validate({key: r[key] for key in Preference.model_fields})
+                for r in self.active_rules(project_id)]
 
     def active_statements(self, project_id: str | None = None) -> list[str]:
         return [row["statement"] for row in self.active_rules(project_id)]

@@ -1,20 +1,23 @@
 import re
 from collections.abc import Iterator, Sequence
 
-from .domain import Analysis, Engine, IntentError, Item, Kind
+from .domain import Analysis, Engine, IntentError, Item, Kind, Preference
 from .model import material, request_readings
+from .operations import ACTION, CONFIRM_EXECUTION, HIGH_BLAST_RADIUS, OPERATION, PREVIEW, protected_target
 
 
 # Offsets always index the user's original string, including across a conditional.
 SEPARATOR = re.compile(
     r"[，,。！？!?；;\n]+|\.(?=\s|$)|"
+    r"(?P<link>然后|接着|随后|最后再|"
+    rf"(?:并且?|之后|后|再|和|\b(?:then|and)\s+)(?=(?:(?:把|将).{{1,24}}?)?(?:{HIGH_BLAST_RADIUS})))|"
     r"(?:(?<=一下)|(?<=方案)|(?<=看看)|(?<=原因)|(?<=现状)|(?<=怎么弄)|(?<=就行))"
-    r"(?=(?:但(?:是)?|不过)?(?:别动|别改|不要再|只分析|以后再|顺便问))"
+    r"(?=(?:但(?:是)?|不过)?(?:别动|别改|不要再|只分析|以后再|顺便问))", re.I
 )
 CONDITIONAL = r"^(?:如果|假如|只有|只要|除非|若|当.+时|if\b|unless\b|when\b)"
 READ_ONLY = (
     r"(?:别|不要|不用|禁止|无需|不许|不能|先不|暂不|不)(?:直接|实际|去|再)?"
-    r"(?:动|改动?|修改|更改|写|编辑|碰)(?:任何|我的|现有|源码|项目的|项目)?(?:代码|文件|源码)"
+    r"(?:动|改动?|修改|更改|写入?|编辑|碰)(?:任何|我的|现有|源码|项目的|项目)?(?:代码|文件|源码)"
     r"|(?:只|仅)(?:做|要|需要|给|提)?(?:看(?:看)?|阅读|通读|分析|评估|调研|审查|出方案|方案|建议|讨论)"
     r"|read.only|(?:do not|don't|no|without) (?:edit|modify|change|touch|writ)"
 )
@@ -24,7 +27,12 @@ LATER = r"(?:以后|后面|回头|下[个一]?(?:版本?|期|阶段)|将来|后�
 GUESS = r"^(?:我(?:猜|怀疑|估计|觉得可能)|可能是|大概是|是不是|会不会是|也许是|i (?:guess|suspect)|maybe .+ is)"
 PREFERENCE = r"最好|尽量|我比较喜欢|我倾向|优先考虑|prefer\b|ideally"
 ANALYZE = r"分析|看看|看下|看一下|检查|对比|比较|评估|解释|调研|调查|查一下|给.{0,6}方案|给.{0,6}建议|梳理|review\b|inspect\b|analy[sz]e\b|compare\b|explain\b"
-ANALYSIS_REQUEST = r"^(?:(?:(?:你|请|帮我|先|你先|请先)\s*)*(?:检查|看看|阅读|通读|读一下|评估|解释|调查|比较|分析|为什么|为何)|(?:please\s+)?(?:read|review|why)\b)"
+ANALYSIS_REQUEST = (
+    r"^(?:(?:(?:你|请|帮我|先|你先|请先)\s*)*(?:检查|核查|审查|审计|看看|阅读|通读|读一下|评估|解释|调查|比较|分析|为什么|为何)"
+    r"|(?:please\s+)?(?:read|review|inspect|check|evaluate|why)\b)"
+    r"|(?:哪些|那些|哪一[些项]|哪[里个些]|什么|是否|有没必要).{0,24}(?:值得|适合|应该|建议|有必要)"
+    r"|值不值得|该不该|\b(?:what|which)\b.{0,48}\b(?:worth|should)\b"
+)
 LEADING_LINK = re.compile(r"^(?:\[[^\]\n]+\]\([^\s)]+\)\s*)+")
 SIMPLE_READ = re.compile(
     r"(?:(?:请|帮我|麻烦|先)\s*)*(?:阅读|通读|读一下)\s*(?:这[个份篇本]?|该|上述|附件中?的?|所附的?)"
@@ -32,8 +40,6 @@ SIMPLE_READ = re.compile(
     r"|(?:please\s+)?read\s+(?:this|the attached|the above)\s+[\w -]{0,32}"
     r"(?:plan|report|document|proposal|article|brief)", re.I)
 SEQUENCE = r"^(?:然后|之后|接着|随后|最后|下一步|再(?:把|将|去|做|写|发|提|整|核|汇)|then\b|next\b|finally\b)"
-OPERATION = r"^(?:(?:先|然后|再|接着|随后|最后|请|去|给我)\s*)*(?:(?:把|将).{1,32})?(?:提取|提炼|下载|克隆|汇总|归档|排版|核对|打包|整理|起草|编写|提交|发布)"
-ACTION = r"修好|修复|修改|编辑|重构|改写|起草|撰写|实现|执行|写(?:出|入|一份|一段|个|代码)|做一个|搭(?:建)?|开发|更新|导出|生成|整理成|翻译|改(?:成|为|一下|回去|造)|加(?:入|上)|添加|创建|删除|接入|集成|部署|配置|美化|润色|调整|弄(?:得|成|一下|高|好)?|帮我.{0,16}(?:改|做|写|修|接|弄|配|搭)|\b(?:fix|build|write|create|update|export|translate|summari[sz]e|implement|add|integrate|deploy|polish|refactor)\b"
 AUTO = r"全自动|完全自动|fully automatic"
 BOUNDED_SCOPE = r"(?:仅|只)(?:限于|自动|生成|发送|覆盖|读取|分析)|(?:发布|执行|上线)前.{0,6}确认|(?:人工|手动)确认|only (?:draft|generate|read)|manual approval"
 SPEED = r"快(?:一点儿?|一些|点儿?)?(?:吧|可以吗)?$"
@@ -52,11 +58,6 @@ ERROR_FIX = (
     r"(?:报错|出错|崩溃|异常|闪退|卡死|白屏|\b500\b|\b404\b|\b403\b|TypeError|ReferenceError|SyntaxError|ValueError|KeyError|AttributeError|Exception|Traceback|Error:|ERR_|TS\d{4}|build\s+failed).{0,100}(?:修|解决|处理|搞定|排查|fix|resolve)"
     r"|(?:修|修复|修好|解决)(?:一下|下)?(?:这个|那个|上面的?|下面的?)?(?:报错|错误日志|异常|崩溃|故障|crash|failure)"
 )
-HIGH_BLAST_RADIUS = (
-    r"数据库迁移|跑(?:一下)?迁移|删(?:除|掉)(?:旧)?表|清空(?:数据库|数据表)|批量(?:重构|替换|删除|修改)|全(?:项目|仓库|库)(?:重构|替换|改造)"
-    r"|发布到生产|部署到生产|直接(?:上线|部署|发布)|强制推送|\b(?:drop\s+table|force\s+push|reset\s+--hard|db\s+migrate|production\s+deploy)\b"
-)
-CONFIRMED_BLAST = r"已确认(?:执行|方案|计划)|按计划执行|只给方案|先出方案|先看计划|dry.run"
 ANTI_FAKE_FIX_CHECK = (
     "先复现并定位根本原因，严禁使用空 try/catch 吞错、@ts-ignore/type:ignore 压制"
     "或硬编码特例敷衍；修复后必须提供实测验证结果。"
@@ -157,9 +158,6 @@ UNDERSPECIFIED_QUESTIONS = {
         "对标成熟产品通常范围太大，第一版你最想先跑通哪 1 个核心闭环？"
         "同时请说明首版明确先不做什么（例如登录、支付、后台管理），避免做成跑不起来的半成品。"
     ),
-    "high_blast_radius": (
-        "这项操作影响面较大且可能难以回滚，是否先列出影响范围与执行计划、由你确认后再实际执行？"
-    ),
     "greenfield_build": (
         "你是想先看一个快速演示原型，还是要做成可长期迭代的正式工程？"
         "主要在什么端用（浏览器 / 手机 / 小程序），第一步最想先跑通哪 1 个核心闭环？"
@@ -202,12 +200,11 @@ def is_mid_build_pivot(text: str, sources: list[str] | tuple[str, ...] = ()) -> 
     return matches(MID_BUILD_PIVOT, text) and not any(matches(CONFIRMED_PIVOT, src) for src in pool)
 
 
-def underspecification(text: str, sources: list[str] | tuple[str, ...] = (), utterance: str = "") -> tuple[str, str] | None:
+def underspecification(text: str, sources: Sequence[str] = (), utterance: str = "",
+                       *, stack_defaults: Sequence[str] = ()) -> tuple[str, str] | None:
     if matches(READ_ONLY, text) or matches(ANALYSIS_REQUEST, text) or matches(EXPLORE, text):
         return None
     pool = (text, utterance, *sources) if utterance else (text, *sources)
-    if matches(HIGH_BLAST_RADIUS, text) and not any(matches(CONFIRMED_BLAST, src) for src in pool):
-        return "high_blast_radius", UNDERSPECIFIED_QUESTIONS["high_blast_radius"]
     if matches(MID_BUILD_PIVOT, text) and not any(matches(CONFIRMED_PIVOT, src) for src in pool):
         return "mid_build_pivot", UNDERSPECIFIED_QUESTIONS["mid_build_pivot"]
     if matches(VAGUE_PROBLEM, text.strip()) and not sources and not (utterance and is_error_fix(utterance)):
@@ -216,7 +213,8 @@ def underspecification(text: str, sources: list[str] | tuple[str, ...] = (), utt
         return "clone_wish", UNDERSPECIFIED_QUESTIONS["clone_wish"]
     has_locator = any(matches(CONCRETE_LOCATOR, src) for src in (text, utterance) if src)
     has_delivery = any(matches(CONCRETE_DELIVERY, src) for src in pool)
-    if matches(BROAD_BUILD, text) and not has_delivery and not has_locator:
+    if (matches(BROAD_BUILD, text) and not has_delivery and not has_locator
+            and not any(matches(CONCRETE_DELIVERY, src) for src in stack_defaults)):
         if not any(matches(r"现有项目|当前仓库|这个仓库|现有代码", src) for src in pool):
             return "greenfield_build", UNDERSPECIFIED_QUESTIONS["greenfield_build"]
     if matches(OPEN_CAPABILITY, text) and not has_delivery and not has_locator:
@@ -256,7 +254,8 @@ def spans(text: str) -> Iterator[tuple[int, int]]:
     for separator in SEPARATOR.finditer(text):
         if start < separator.start():
             pieces.append((start, separator.start()))
-        start = separator.end()
+        # Consume an entire connector once while retaining its original offsets.
+        start = separator.start() if separator.lastgroup == "link" else separator.end()
     pieces.append((start, len(text)))
     cleaned = []
     trim = " \t\r\n“”「」‘’\""
@@ -284,19 +283,25 @@ def spans(text: str) -> Iterator[tuple[int, int]]:
         index += 1
 
 
-def baseline(quote: str, context: list[str], utterance: str = "") -> tuple[Kind, str | None]:
+def baseline(quote: str, context: list[str], utterance: str = "",
+             *, stack_defaults: Sequence[str] = ()) -> tuple[Kind, str | None]:
     quote = LEADING_LINK.sub("", quote)
+    quote = re.sub(r"^(?:然后|之后|接着|随后|最后|并且?|then\b|and\b)\s*", "", quote, flags=re.I)
     if matches(CONDITIONAL, quote):
         return Kind.CONDITION, None
     # Modality scopes over the suggested action inside it.
     if matches(GUESS, quote):
         return Kind.HYPOTHESIS, None
-    if matches(NEGATIVE, quote):
+    if matches(NEGATIVE, quote) or protected_target(quote):
         return (Kind.READ_ONLY if matches(READ_ONLY, quote) else Kind.CONSTRAINT), None
     if matches(r"^(?:(?:这次|本轮|先|请))*[只仅]", quote) and matches(READ_ONLY, quote):
         return Kind.READ_ONLY, None
     if matches(LATER, quote):
         return Kind.LATER, None
+    if CONFIRM_EXECUTION.fullmatch(quote):
+        return Kind.FEEDBACK, None
+    if matches(PREVIEW, quote):
+        return Kind.ANALYSIS, None
     if matches(ANALYSIS_REQUEST, quote) and not matches(r"(?:并|然后|再|后)(?:把.+?)?(?:修|改|执行|实现|发布|写|生成|整理|提交)", quote):
         return Kind.ANALYSIS, None
     if matches(EXPLORE, quote) or is_side_quest(quote):
@@ -305,13 +310,15 @@ def baseline(quote: str, context: list[str], utterance: str = "") -> tuple[Kind,
         return Kind.PREFERENCE, None
     if matches(READ_ONLY, quote):
         return Kind.READ_ONLY, None
+    if matches(HIGH_BLAST_RADIUS, quote):
+        return Kind.ACTION, None
     if matches(AUTO, quote) and not matches(BOUNDED_SCOPE, quote):
         return Kind.GOAL, "自动化到哪一步结束？请说明哪些动作可以自动做，哪些需要你决定。"
     if matches(SPEED, quote) and not matches(r"响应|加载|耗时|操作步骤|开发速度|秒|毫秒", quote):
         return Kind.GOAL, "你希望缩短响应时间、操作步骤，还是完成这项工作的时间？"
     if matches(REFERENT, quote) and not any(matches(r"指的是|当前对象|讨论对象|上一版是|上次用的", c) for c in context):
         return Kind.UNKNOWN, "这句话指向哪个对象或之前的哪个版本？"
-    gap = underspecification(quote, context, utterance)
+    gap = underspecification(quote, context, utterance, stack_defaults=stack_defaults)
     if gap:
         return Kind.GOAL, gap[1]
     if matches(PREFERENCE, quote):
@@ -350,7 +357,7 @@ def apply_readings(items: list[Item], draft: Analysis, sources: dict) -> None:
         row = by_id[item.id]
         if row.quote != item.quote or any(ref not in sources for ref in row.context_refs):
             raise IntentError("模型返回了无法追溯的原话或上下文编号")
-        protected = item.kind in PROTECTED
+        protected = item.kind in PROTECTED or item.question_impact == "authorization"
         if protected and item.kind != row.kind:
             continue
         # An imperative embedded in an acknowledged sequence is a requested
@@ -361,6 +368,9 @@ def apply_readings(items: list[Item], draft: Analysis, sources: dict) -> None:
         item.context_refs = row.context_refs
         item.evidence_check = (row.evidence_check or "").strip() or item.evidence_check
         question = (row.question or "").strip()
+        if item.question_impact == "authorization":
+            # Only a decision about this specific operation may release it.
+            continue
         if question:
             item.question = question
         elif row.context_refs:
@@ -387,12 +397,20 @@ def assign_steps(items: list[Item], ordered: list[str]) -> None:
         item.step_number = position
 
 
-def segment_items(text: str, turn: int, context: list[str], preferences: Sequence[str] = ()) -> list[Item]:
+def segment_items(text: str, turn: int, context: list[str], preferences: Sequence[Preference] = ()) -> list[Item]:
     items = []
-    grounding = [*context, *preferences] if preferences else context
+    stack_defaults = [p.statement for p in preferences if p.category == "stack"]
     for index, (start, end) in enumerate(spans(text), start=1):
         quote = text[start:end]
-        kind, question = baseline(quote, grounding, text)
+        kind, question = baseline(quote, context, text, stack_defaults=stack_defaults)
+        impact = "scope" if matches(AUTO, quote) else "deliverable"
+        if kind == Kind.ACTION and matches(HIGH_BLAST_RADIUS, quote):
+            # Approval is local to one clause. Context, preferences and past
+            # approvals cannot authorize a different operation.
+            approved = CONFIRM_EXECUTION.match(quote) or (items and CONFIRM_EXECUTION.fullmatch(items[-1].quote))
+            if not approved:
+                impact = "authorization"
+                question = f"是否确认执行「{quote}」？也可以先查看影响范围和计划。"
         evidence_check = None
         if (is_error_fix(quote) or (is_error_fix(text) and kind == Kind.ACTION)) and not question:
             evidence_check = ANTI_FAKE_FIX_CHECK
@@ -408,10 +426,10 @@ def segment_items(text: str, turn: int, context: list[str], preferences: Sequenc
             evidence_check = " ".join(filter(None, [evidence_check, PROACTIVE_AUDIT_CHECK]))
         items.append(Item(id=f"U{turn}.{index}", turn=turn, start=start, end=end,
                           quote=quote, kind=kind, question=question, evidence_check=evidence_check,
-                          question_impact="scope" if matches(AUTO, quote) else "deliverable"))
+                          question_impact=impact))
     if not items:
         raise IntentError("请提供包含实际内容的原话")
-    if is_mid_build_pivot(text, grounding) and not any(item.question for item in items):
+    if is_mid_build_pivot(text, context) and not any(item.question for item in items):
         target = next((item for item in items if item.kind in {Kind.ACTION, Kind.GOAL, Kind.REQUIREMENT}), items[-1])
         if target.kind == Kind.UNKNOWN:
             target.kind = Kind.GOAL
@@ -421,12 +439,12 @@ def segment_items(text: str, turn: int, context: list[str], preferences: Sequenc
 
 def extract(text: str, turn: int, context: list[str], previous: list[Item], engine: Engine,
             reply_to: Item | None = None, analysis: Analysis | None = None, on_model_response=None,
-            preferences: Sequence[str] = ()) -> list[Item]:
+            preferences: Sequence[Preference] = ()) -> list[Item]:
     items = segment_items(text, turn, context, preferences=preferences)
     if engine in {"model", "host"}:
         payload = material(items, text, context, previous, reply_to)
         if preferences:
-            payload["active_preferences"] = list(preferences)
+            payload["active_preferences"] = [p.statement for p in preferences]
         draft = analysis if analysis is not None else request_readings(payload, on_model_response)
         apply_readings(items, draft, payload["context"])
     elif any(matches(SEQUENCE, item.quote) for item in items):
@@ -442,14 +460,7 @@ def extract(text: str, turn: int, context: list[str], previous: list[Item], engi
             else:
                 item.boundary_scope = "analysis_only"
     if reply_to:
-        for item in items:
-            if matches(r"^(?:不知道|我不知道|不清楚|没想好|还没想好|不确定|unsure|i don't know)$", item.quote):
-                item.kind = Kind.UNKNOWN
-                continue
-            if item.kind == Kind.UNKNOWN and not item.question:
-                item.kind = Kind.GOAL
-            if reply_to.id not in item.context_refs:
-                item.context_refs.append(reply_to.id)
+        interpret_answer(reply_to, items, engine)
     elif all(item.kind == Kind.UNKNOWN and not item.question for item in items):
         items[0].question = UNSPECIFIED_DELIVERY
     if not reply_to and all(i.kind in {Kind.METHOD, Kind.FEEDBACK} for i in [*previous, *items]):
@@ -458,3 +469,49 @@ def extract(text: str, turn: int, context: list[str], previous: list[Item], engi
                 item.question = "这个办法要解决什么问题？目标会影响方案比较。"
                 break
     return items
+
+# A named answer link supplies the target, not the user's decision.
+WITHDRAW = re.compile(
+    r"^(?:我|那|算了|这次|这个|这项|这条|请|先|还是|暂时)*"
+    r"(?:(?:取消|撤回|放弃|停止|作废)(?:这[项个条])?(?:请求|任务|修改|改动|操作)?|算了|"
+    r"(?:不|别|不要|不用|无需|不再|暂不)(?:再)?(?:改|修改|调整|做|执行|部署|发布|操作|处理|继续)?(?:了|啦)?)"
+    r"(?:吧|了)?$|^(?:cancel(?: it)?|never mind|forget it|stop|do not proceed)$", re.I)
+UNDECIDED = re.compile(
+    r"不确定|不清楚|不知道|没(?:有)?(?:想好|定好|决定|确定|选好|选定|结论)|尚未(?:决定|确定|选定|选好)"
+    r"|(?:方案|人选|对象|范围|口径).{0,6}(?:没定|未定)|再想想|先等等|稍后决定"
+    r"|\b(?:unsure|not sure|undecided|i don't know)\b", re.I)
+
+
+def interpret_answer(target: Item, items: list[Item], engine: Engine) -> None:
+    authorization = target.question_impact == "authorization"
+    cancelled = any(WITHDRAW.fullmatch(i.quote) for i in items)
+    uncertain = any(UNDECIDED.search(i.quote) for i in items)
+    preview = authorization and any(matches(PREVIEW, i.quote) for i in items)
+    target.withdrawn = cancelled or preview
+    resolved = False
+    for item in items:
+        if WITHDRAW.fullmatch(item.quote):
+            item.kind, item.question = Kind.CONSTRAINT, None
+        elif preview and matches(PREVIEW, item.quote):
+            item.kind, item.question = Kind.ANALYSIS, None
+            item.evidence_check = f"仅预演「{target.quote}」并说明影响范围。"
+        elif target.withdrawn:
+            # An independent instruction following a cancellation survives it.
+            continue
+        elif UNDECIDED.search(item.quote):
+            item.kind, item.question = Kind.UNKNOWN, None
+        elif authorization:
+            if not CONFIRM_EXECUTION.fullmatch(item.quote):
+                continue
+            item.kind, item.question = Kind.FEEDBACK, None
+            resolved = True
+        else:
+            if engine == "local" and item.kind == Kind.UNKNOWN and not item.question:
+                # Local rules cannot classify a bare noun such as a page name.
+                item.kind = Kind.GOAL
+            if item.kind in STEP_KINDS | {Kind.READ_ONLY} and not item.question:
+                resolved = True
+        if target.id not in item.context_refs:
+            item.context_refs.append(target.id)
+    if target.withdrawn or (resolved and not uncertain):
+        target.answered_by = items[0].turn

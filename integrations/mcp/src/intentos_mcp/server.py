@@ -1,5 +1,6 @@
 import os
 import sqlite3
+from importlib.metadata import version
 from pathlib import Path
 from typing import Annotated, Any, Literal
 
@@ -9,13 +10,12 @@ from mcp.types import ToolAnnotations
 from pydantic import Field, ValidationError
 
 from ._core.domain import Analysis, Answer, Capture, Conflict, Envelope, IntentError, Preparation, Record, Revision, Text
-from ._core.handoff import task_packet
 from ._core.profile import Profile, RuleCategory, RuleDraft, list_blueprints
 from ._core.project import (
-    ProjectChange, ProjectDelivery, ProjectPreparation, ProjectStart, Projects, TaskDraft, normalize_workspace_root,
+    ProjectChange, ProjectDelivery, ProjectPreparation, Projects, TaskDraft, normalize_workspace_root,
 )
 from ._core.review import review_guide
-from ._core.routing import DispatchRequest, decide, dispatch
+from ._core.routing import DispatchPlan, DispatchRequest, translated_outcome
 from ._core.workspace import Workspace
 
 
@@ -33,6 +33,7 @@ INSTRUCTIONS = (
     "and the known object/parameter in context, even if a previous dispatch already received them. "
     "Carry out ready.handoff under host permissions; for needs_reading, analyze the segments and resubmit "
     "with analysis; for awaiting_user, ask the question and pass the user's reply with reply_to. "
+    "When available_analysis is present, you may perform only its read steps while awaiting confirmation. "
     "For underspecified, wishful, or high-blast-radius requests (broad builds, clones, open subsystems, "
     "subjective polish/refactor, side-quests, bug fixes, migrations/deploys), align 4 dimensions first: "
     "(1) delivery form (never downgrade a real project into a throwaway toy deliverable), (2) consequential choices & v1 non-goals, "
@@ -62,22 +63,12 @@ INSTRUCTIONS = (
 )
 
 
-def outcome(intent: Envelope, active_prefs: list[dict[str, Any]] | None = None) -> dict[str, Any]:
-    if intent.pending:
-        item = intent.pending[0]
-        return {"status": "awaiting_user", "route": "ask", "question": item.question, "handoff": None,
-                "reply_to": {"intent_id": intent.id, "revision": intent.revision, "item_id": item.id}}
-    packet = task_packet(intent)
-    if active_prefs:
-        packet["active_preferences"] = active_prefs
-    return {"status": "ready", "route": "translate", "handoff": packet}
+def outcome(intent: Envelope) -> dict[str, Any]:
+    result = translated_outcome(intent)
+    return result | {"status": "awaiting_user" if result["route"] == "ask" else "ready"}
 
 
 def handle_turn(path, turn: DispatchRequest, reply_to: ReplyTo | None, analysis: Analysis | None) -> dict[str, Any]:
-    raw_prefs = Profile(path, read_only=True).active_rules()
-    pref_statements = [rule["statement"] for rule in raw_prefs]
-    pref_summary = [{"id": r["id"], "scope": r["scope"], "category": r["category"], "statement": r["statement"]}
-                    for r in raw_prefs]
     if reply_to is not None:
         if turn.history or turn.context:
             raise IntentError("续答会沿用该意图原有的材料，请只传 text、reply_to 和所需的 analysis。")
@@ -87,42 +78,31 @@ def handle_turn(path, turn: DispatchRequest, reply_to: ReplyTo | None, analysis:
                 text=turn.text, item_id=reply_to.item_id, base_revision=reply_to.revision,
                 engine="host", analysis=analysis,
             ))
-            return outcome(answered, pref_summary)
+            return outcome(answered)
         prepared = store.prepare(Preparation(
             text=turn.text, intent_id=reply_to.intent_id, answer_to=reply_to.item_id,
         ))
         if prepared["base_revision"] != reply_to.revision:
             raise Conflict("澄清编号已过期，请使用本次对话最近返回的 reply_to。")
     else:
-        decision = decide(turn.text, turn.history, [*turn.context, *pref_statements])
-        if decision.route == "direct":
-            handoff = dispatch(turn, path)["handoff"]
-            return {"status": "ready", "route": "direct", "reason": decision.reason, "handoff": handoff}
-        store = Workspace(path)
-        sources = [*turn.history, *turn.context]
-        if decision.route == "ask":
-            captured = store.capture(Capture(text=turn.text, context=sources), routing_question=decision.question,
-                                     preferences=pref_statements)
-            return outcome(captured, pref_summary)
+        plan = DispatchPlan(turn, path)
+        if plan.decision.route == "direct":
+            return {"status": "ready", "route": "direct", "reason": plan.decision.reason, "handoff": plan.direct()}
+        if plan.decision.route == "ask":
+            return outcome(plan.capture())
         if analysis is not None:
-            translated = store.capture(
-                Capture(text=turn.text, context=sources, engine="host", analysis=analysis),
-                recheck_context=decision.history_refs[-1] if decision.verify_feedback else None,
-                preferences=pref_statements,
-            )
-            return outcome(translated, pref_summary)
-        prepared = store.prepare(Preparation(text=turn.text, context=sources))
+            return outcome(plan.capture(analysis=analysis))
+        prepared = Workspace(path).prepare(Preparation(text=turn.text, context=plan.sources),
+                                           preferences=plan.preferences)
 
-    # The MCP tool already advertises the analysis schema to the host.
+    # The tool already advertises the analysis schema.
     prepared["input"].pop("schema")
-    if pref_summary:
-        prepared["input"]["active_preferences"] = pref_summary
     return {"status": "needs_reading", "route": "translate", "handoff": None, **prepared}
 
 
 def create_server(database: str | Path | None = None) -> MCPServer:
     path = database or os.environ.get("INTENTOS_DB") or Path.home() / ".intentos" / "mcp.sqlite3"
-    server = MCPServer("IntentOS", instructions=INSTRUCTIONS, version="1.0.0")
+    server = MCPServer("IntentOS", instructions=INSTRUCTIONS, version=version("intentos-mcp"))
 
     @server.tool(name="profile_read", description=(
         "Read active personal or project preferences, pending rule proposals, optional progressive stack blueprints "
@@ -236,12 +216,7 @@ def create_server(database: str | Path | None = None) -> MCPServer:
         workspace_root: Text | None = None,
     ) -> dict[str, Any]:
         try:
-            store = Projects(path)
-            intent = store.workspace.capture(capture)
-            return store.start(ProjectStart(
-                intent_id=intent.id, revision=intent.revision, tasks=tasks,
-                name=name, workspace_root=workspace_root,
-            ))
+            return Projects(path).start_capture(capture, tasks, name=name, workspace_root=workspace_root)
         except (IntentError, ValidationError) as exc:
             raise ToolError(str(exc)) from exc
 

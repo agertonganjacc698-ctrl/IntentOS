@@ -1,4 +1,5 @@
 from functools import lru_cache
+from importlib.metadata import version
 from pathlib import Path
 
 from fastapi import FastAPI, Query, Request
@@ -6,7 +7,7 @@ from fastapi.responses import JSONResponse
 
 from .domain import Answer, Capture, Conflict, Delivery, IntentError, Missing, ModelUnavailable, Preparation, Record, Replacement
 from .handoff import task_packet
-from .profile import Profile, RuleDraft, list_blueprints
+from .profile import Profile, RuleDraft, Scope, list_blueprints
 from .project import ProjectChange, ProjectDelivery, ProjectPreparation, ProjectStart, Projects, normalize_workspace_root
 from .review import review_guide
 from .routing import DispatchRequest, dispatch
@@ -22,12 +23,12 @@ class RuleRevoke(Record):
 
 
 class BlueprintAdopt(Record):
-    scope: str = "global"
+    scope: Scope = "global"
     custom_notes: str | None = None
 
 
 def create_app(database: str | Path | None = None) -> FastAPI:
-    app = FastAPI(title="IntentOS", version="1.0.0", description=(
+    app = FastAPI(title="IntentOS", version=version("intentos"), description=(
         "宿主无关的意图、个人偏好进化与项目任务交接。先读取当前版本与生效偏好；对新原话准备变更并由宿主判断影响，"
         "只有已确认且无需用户选择时才提交。执行者使用自己的工具，逐项交回证据；"
         "无法验证的结果为 null，旧版本交付按原版本记录。权限由宿主管理。"
@@ -35,7 +36,7 @@ def create_app(database: str | Path | None = None) -> FastAPI:
 
     @app.get("/", tags=["discovery"])
     def discover():
-        return {"service": "IntentOS", "version": "1.0.0", "openapi": "/openapi.json",
+        return {"service": "IntentOS", "version": app.version, "openapi": "/openapi.json",
                 "review_methods": "/v1/review-methods",
                 "profile": "/v1/profile",
                 "blueprints": "/v1/profile/blueprints",

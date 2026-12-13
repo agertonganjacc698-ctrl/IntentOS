@@ -6,7 +6,8 @@ from pathlib import Path
 from uuid import uuid4
 
 from .domain import (
-    Answer, Capture, Conflict, Delivery, Envelope, IntentError, Item, Kind, Missing, Preparation, Replacement, Turn,
+    Answer, Capture, Conflict, Delivery, Envelope, IntentError, Item, Kind, Missing, Preference, Preparation, Replacement, Turn,
+    active_items,
 )
 from .handoff import check_delivery
 from .translate import UNSPECIFIED_DELIVERY, UNRESOLVED_FEEDBACK, extract, segment_items, simple_context_read
@@ -83,7 +84,16 @@ class Workspace:
             return self._read(conn, intent_id, revision)
 
     def capture(self, form: Capture, *, on_model_response=None, recheck_context: int | None = None,
-                routing_question: str | None = None, preferences: list[str] | tuple[str, ...] = ()) -> Envelope:
+                routing_question: str | None = None, preferences: list[Preference] | tuple[Preference, ...] = ()) -> Envelope:
+        envelope = self.build_capture(form, on_model_response=on_model_response, recheck_context=recheck_context,
+                                      routing_question=routing_question, preferences=preferences)
+        with self.connection(write=True) as conn:
+            self._save(conn, envelope)
+        return envelope
+
+    @staticmethod
+    def build_capture(form: Capture, *, on_model_response=None, recheck_context: int | None = None,
+                routing_question: str | None = None, preferences: list[Preference] | tuple[Preference, ...] = ()) -> Envelope:
         if any(not text.strip() for text in form.context):
             raise IntentError("上下文不能只有空白")
         if recheck_context is not None and not 1 <= recheck_context <= len(form.context):
@@ -113,11 +123,8 @@ class Workspace:
                 break
         turn = Turn(number=1, text=form.text, event="capture", engine=engine,
                     route="context_read" if quick else None)
-        envelope = Envelope(id=uuid4().hex, revision=1, context=form.context, checks=form.checks,
-                            turns=[turn], items=items)
-        with self.connection(write=True) as conn:
-            self._save(conn, envelope)
-        return envelope
+        return Envelope(id=uuid4().hex, revision=1, context=form.context, checks=form.checks,
+                        turns=[turn], items=items, active_preferences=list(preferences))
 
     @staticmethod
     def _related(current: Envelope, targets: list[str], event: str) -> tuple[list[Item], Item | None]:
@@ -143,9 +150,10 @@ class Workspace:
             if item.answered_by and not any(child.turn == item.answered_by and item.id in child.context_refs
                                             for child in kept):
                 item.answered_by = None
+                item.withdrawn = False
         return kept, None
 
-    def prepare(self, form: Preparation) -> dict:
+    def prepare(self, form: Preparation, *, preferences: list[Preference] | tuple[Preference, ...] = ()) -> dict:
         from .model import PROMPT, material
         if form.answer_to and form.replaces:
             raise IntentError("请选择回答问题或替换条目中的一种操作")
@@ -155,13 +163,16 @@ class Workspace:
                 raise IntentError("后续轮次沿用当前意图的上下文")
             current = self.get(form.intent_id)
             context, base = current.context, current.revision
+            preferences = current.active_preferences
             targets = [form.answer_to] if form.answer_to else form.replaces
             previous, reply_to = self._related(current, targets, "answer" if form.answer_to else "change")
         elif form.answer_to or form.replaces:
             raise IntentError("准备后续轮次时需要提供意图编号")
-        items = segment_items(form.text, base + 1, context)
-        return {"instruction": PROMPT, "base_revision": base,
-                "input": material(items, form.text, context, previous, reply_to)}
+        items = segment_items(form.text, base + 1, context, preferences)
+        payload = material(items, form.text, context, active_items(previous), reply_to)
+        if preferences:
+            payload["active_preferences"] = [p.model_dump() for p in preferences]
+        return {"instruction": PROMPT, "base_revision": base, "input": payload}
 
     def _revision(self, intent_id: str, form: Answer | Replacement, event: str) -> Envelope:
         current = self.get(intent_id)
@@ -170,14 +181,12 @@ class Workspace:
         targets = [form.item_id] if isinstance(form, Answer) else form.replaces
         kept, reply_to = self._related(current, targets, event)
         revision = current.revision + 1
-        added = extract(form.text, revision, current.context, kept, form.engine, reply_to, form.analysis)
-        if reply_to and any(reply_to.id in item.context_refs and
-                            item.kind not in {Kind.UNKNOWN, Kind.HYPOTHESIS, Kind.EXPLORATION} for item in added):
-            reply_to.answered_by = revision
+        added = extract(form.text, revision, current.context, active_items(kept), form.engine, reply_to, form.analysis,
+                        preferences=current.active_preferences)
         turn = Turn(number=revision, text=form.text, event=event, engine=form.engine, targets=targets)
         checks = form.checks if isinstance(form, Replacement) and form.checks is not None else current.checks
         return Envelope(id=intent_id, revision=revision, context=current.context, checks=checks,
-                        turns=[*current.turns, turn], items=[*kept, *added])
+                        turns=[*current.turns, turn], items=[*kept, *added], active_preferences=current.active_preferences)
 
     def _advance(self, intent_id: str, form: Answer | Replacement, event: str) -> Envelope:
         candidate = self._revision(intent_id, form, event)

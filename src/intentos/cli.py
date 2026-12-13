@@ -172,6 +172,8 @@ def main(argv=None) -> int:
             if args.json:
                 dump(result)
             elif result["route"] == "ask":
+                if result.get("available_analysis"):
+                    print(markdown(result["available_analysis"]))
                 print(result["question"])
             elif result["route"] == "translate":
                 print(markdown(result["handoff"]))
@@ -179,6 +181,8 @@ def main(argv=None) -> int:
                 print(result["text"])
                 for context in [*result["history"], *result["context"]]:
                     print(f"  已有上下文 · {context}")
+                for preference in result["handoff"].get("active_preferences", []):
+                    print(f"  已确认偏好 · {preference['statement']}")
             return 0
         if args.command == "schema":
             dump(Envelope.model_json_schema())

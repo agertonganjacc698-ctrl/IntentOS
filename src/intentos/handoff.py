@@ -1,21 +1,39 @@
 import hashlib
 
-from .domain import Conflict, Delivery, Envelope, IntentError, Kind, LABELS
+from .domain import BOUNDARY_KINDS, TASK_KINDS, Conflict, Delivery, Envelope, IntentError, Kind, LABELS
 
 
 GROUPS = {
-    "本轮目标与请求": {Kind.GOAL, Kind.ANALYSIS, Kind.ACTION, Kind.PRIORITY, Kind.REQUIREMENT},
+    "本轮目标与请求": TASK_KINDS | {Kind.ANALYSIS},
     "讨论对象的预期能力": {Kind.CAPABILITY},
-    "必须保留的边界": {Kind.CONSTRAINT, Kind.READ_ONLY, Kind.CONDITION},
+    "必须保留的边界": BOUNDARY_KINDS,
     "用户偏好": {Kind.PREFERENCE},
     "待讨论的办法与延期项": {Kind.EXPLORATION, Kind.METHOD, Kind.LATER},
     "背景、猜测与未明信息": {Kind.FEEDBACK, Kind.HYPOTHESIS, Kind.UNKNOWN},
 }
 
 
+def available_analysis(intent: Envelope) -> dict | None:
+    """Expose only read steps that precede the first unresolved or mutating step."""
+    first = next((i for i in intent.active_items if i.question and i.answered_by is None), None)
+    if not first or first.question_impact != "authorization":
+        return None
+    selected = []
+    for item in intent.active_items:
+        if item is first or item.kind in TASK_KINDS:
+            break
+        if item.kind == Kind.ANALYSIS:
+            selected.append(item)
+    if not selected:
+        return None
+    limits = [i for i in intent.active_items if i.kind in BOUNDARY_KINDS and not i.question]
+    return task_packet(intent.model_copy(update={"items": selected + limits}))
+
+
 def task_packet(intent: Envelope) -> dict:
     if intent.pending:
         raise Conflict("交接前请先回答 " + intent.pending[0].id + "：" + intent.pending[0].question)
+    items = intent.active_items
     mode = intent.mode
     instructions = {
         "analysis": "给出本轮的分析、结论或方案，遵守下列行动边界。",
@@ -26,7 +44,7 @@ def task_packet(intent: Envelope) -> dict:
         ),
         "record": "保存这项反馈、偏好或后续事项，当前没有待执行的任务。",
     }
-    groups = {label: [item.model_dump() for item in intent.items if item.kind in kinds]
+    groups = {label: [item.model_dump() for item in items if item.kind in kinds]
               for label, kinds in GROUPS.items()}
     held_ids = intent.held_actions
     if held_ids:
@@ -34,7 +52,7 @@ def task_packet(intent: Envelope) -> dict:
         groups["本轮目标与请求"] = [row for row in goals if row["id"] not in held_ids]
         groups["受本轮只读边界限制的行动"] = [row for row in goals if row["id"] in held_ids]
     steps_by_turn = {}
-    for item in intent.items:
+    for item in items:
         if item.step_number is not None and item.id not in held_ids:
             steps_by_turn.setdefault(item.turn, []).append(item)
     requested_sequences = [
@@ -47,7 +65,7 @@ def task_packet(intent: Envelope) -> dict:
         (Kind.METHOD, "方案选择影响结果时，检查前提，比较满足同一目标的较简单路径及代价；找不到就说明，允许原方案成立。"),
         (Kind.EXPLORATION, "按需说明候选想法的收益、成本及与当前目标的关系；未确认不加入任务，也不阻塞无关的已授权工作。"),
     ):
-        refs = [item.id for item in intent.items if item.kind == kind]
+        refs = [item.id for item in items if item.kind == kind]
         if refs:
             review.append({"source_ids": refs, "instruction": instruction})
     packet = {
@@ -61,7 +79,9 @@ def task_packet(intent: Envelope) -> dict:
         "checks": intent.checks.model_dump(),
         "acceptance": "交付时说明满足了哪些目标和约束，提供可复核的结果并列出尚未证实的判断。",
     }
-    evidence = [{"source_id": item.id, "check": item.evidence_check} for item in intent.items if item.evidence_check]
+    if intent.active_preferences:
+        packet["active_preferences"] = [p.model_dump() for p in intent.active_preferences]
+    evidence = [{"source_id": item.id, "check": item.evidence_check} for item in items if item.evidence_check]
     if evidence:
         packet["evidence_checks"] = evidence
         packet["evidence_instruction"] = ("在本轮边界内先查阅材料，给出能复核的依据。证据能确定行为时继续。"
@@ -74,6 +94,9 @@ def markdown(packet: dict) -> str:
     if packet["context"]:
         lines += ["", "## 已提供的上下文", ""]
         lines += [f"- [{key}] {value}" for key, value in packet["context"].items()]
+    if packet.get("active_preferences"):
+        lines += ["", "## 默认偏好（以本轮原话为准）", ""]
+        lines += [f"- {pref['statement']}" for pref in packet["active_preferences"]]
     if packet.get("requested_sequences"):
         lines += ["", "## 用户要求的步骤顺序", ""]
         lines += [" → ".join(sequence) for sequence in packet["requested_sequences"]]

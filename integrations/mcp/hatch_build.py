@@ -11,8 +11,13 @@ class CoreModules(BuildHookInterface):
         root = Path(self.root)
         if (root / package / "routing.py").is_file():
             return  # A source distribution already contains the core.
-        core = root.parents[1] / "src" / "intentos"
+        repository = root.parents[1]
+        core = repository / "src" / "intentos"
+        if not (core / "routing.py").is_file():
+            raise FileNotFoundError("Build from the IntentOS repository or its MCP source distribution")
+        license_path = "LICENSE" if self.target_name == "sdist" else "intentos_mcp/LICENSE"
+        build_data["force_include"][str(repository / "LICENSE")] = license_path
         destination = package if self.target_name == "sdist" else Path("intentos_mcp/_core")
-        for name in ("__init__", "domain", "routing", "workspace", "project", "profile", "translate", "handoff", "review", "model", "codex_model"):
-            filename = f"{name}.py"
-            build_data["force_include"][str(core / filename)] = (destination / filename).as_posix()
+        for module in sorted(core.glob("*.py")):
+            if module.name not in {"api.py", "cli.py"}:
+                build_data["force_include"][str(module)] = (destination / module.name).as_posix()

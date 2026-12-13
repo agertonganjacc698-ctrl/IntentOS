@@ -6,10 +6,10 @@
 
 ## 1. 安装 `intentos-mcp`
 
-需要提前安装 [uv](https://docs.astral.sh/uv/getting-started/installation/)。下载并解压 [IntentOS-MCP-1.0.0.zip](https://github.com/agertonganjacc698-ctrl/IntentOS/releases/download/v1.0.0/IntentOS-MCP-1.0.0.zip)，在解压目录运行：
+需要提前安装 [uv](https://docs.astral.sh/uv/getting-started/installation/)。解压本次构建的 `IntentOS-MCP-1.1.0.zip`，在解压目录运行以下命令。源码用户可在仓库根目录执行 `uv run python integrations/mcp/build_release.py` 生成同一格式的安装包。
 
 ```sh
-uv tool install --python 3.12 ./intentos_mcp-1.0.0-py3-none-any.whl
+uv tool install --python 3.12 ./intentos_mcp-1.1.0-py3-none-any.whl
 uv tool dir --bin
 ```
 
