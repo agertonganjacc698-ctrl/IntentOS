@@ -12,7 +12,8 @@ from .domain import (
 )
 from .handoff import markdown, task_packet
 from .profile import Profile, RuleDraft, list_blueprints
-from .project import Projects
+from .project import ProjectAssessment, ProjectStart, Projects
+from .quality import review_artifact
 from .review import review_guide
 from .routing import DispatchRequest, dispatch
 from .workspace import Workspace
@@ -76,8 +77,10 @@ def parser() -> argparse.ArgumentParser:
     verify.add_argument("--revision", required=True, type=int)
     verify.add_argument("--file", required=True, type=Path)
     commands.add_parser("schema", help="输出 Intent Envelope 的 JSON Schema")
-    review = commands.add_parser("review", help="按需查看审查方法目录或单项检查清单")
+    review = commands.add_parser("review", help="查看审查方法或直接检查交付文本")
     review.add_argument("method", nargs="?", help="方法 ID；省略时列出全部方法目录")
+    review.add_argument("--file", type=Path, help="只读检查 UTF-8 交付文本")
+    review.add_argument("--request", help="生成这份交付物的原话")
     review.add_argument("--json", action="store_true", help="输出 JSON")
     profile = commands.add_parser("profile", help="管理个人/项目长期偏好、渐进式技术栈蓝图与纠偏候选")
     profile_sub = profile.add_subparsers(dest="profile_action", required=True)
@@ -113,6 +116,16 @@ def parser() -> argparse.ArgumentParser:
     projects = commands.add_parser("projects", help="列出当前库中的项目，可按工作区文件夹路径过滤")
     projects.add_argument("--workspace", help="可选，按绑定的项目文件夹路径过滤")
     projects.add_argument("--json", action="store_true")
+    start = commands.add_parser("project-start", help="根据本轮意图和调研评估登记首版任务")
+    start.add_argument("id", help="已交接的意图编号")
+    start.add_argument("--revision", type=int, required=True)
+    start.add_argument("--assessment", type=Path, required=True, help="宿主填写的调研评估 JSON 文件")
+    start.add_argument("--name")
+    start.add_argument("--workspace")
+    start.add_argument("--json", action="store_true")
+    current = commands.add_parser("project-handoff", help="查看项目当前任务和验收")
+    current.add_argument("id", help="项目编号")
+    current.add_argument("--json", action="store_true", help="输出完整交接 JSON")
     serve = commands.add_parser("serve", help="在本机启动 HTTP API")
     serve.add_argument("--port", type=int, default=8765)
     return main
@@ -174,6 +187,8 @@ def main(argv=None) -> int:
             elif result["route"] == "ask":
                 if result.get("available_analysis"):
                     print(markdown(result["available_analysis"]))
+                if reply := result.get("reply_to"):
+                    print(f"{reply['intent_id']}  v{reply['revision']}  {reply['item_id']}")
                 print(result["question"])
             elif result["route"] == "translate":
                 print(markdown(result["handoff"]))
@@ -188,6 +203,23 @@ def main(argv=None) -> int:
             dump(Envelope.model_json_schema())
             return 0
         if args.command == "review":
+            if args.file:
+                if args.method:
+                    raise IntentError("请选择审查方法或 --file 交付文本中的一项")
+                with args.file.open(encoding="utf-8", newline="") as artifact:
+                    report = review_artifact(artifact.read(1_000_001), request=args.request or "")
+                if args.json:
+                    dump(report)
+                else:
+                    for issue in report["findings"]:
+                        print(f"第 {issue['line']} 行 · {issue['reason']} {issue['suggestion']}")
+                    if report["truncated"]:
+                        print("已达到本次提示上限。")
+                    if not report["findings"]:
+                        print("未发现明显重复。")
+                return 0
+            if args.request is not None:
+                raise IntentError("--request 需与 --file 一起使用")
             guide = review_guide(args.method)
             if args.json:
                 dump(guide)
@@ -238,6 +270,38 @@ def main(argv=None) -> int:
                 dump(prof.confirm(args.rule_id, supersedes=args.supersedes))
             elif action == "revoke":
                 dump(prof.revoke(args.rule_id, reason=args.reason))
+            return 0
+        if args.command == "project-start":
+            assessment = ProjectAssessment.model_validate_json(args.assessment.read_text(encoding="utf-8"))
+            form = ProjectStart(intent_id=args.id, revision=args.revision, assessment=assessment,
+                                name=args.name, workspace_root=args.workspace)
+            project = Projects(args.db).start(form)
+            if args.json:
+                dump(project)
+            else:
+                print(f"{project['project_id']}  v{project['revision']}  {assessment.first_release}")
+            return 0
+        if args.command == "project-handoff":
+            packet = Projects(args.db, read_only=True).handoff(args.id)
+            if args.json:
+                dump(packet)
+            else:
+                print(f"{packet['project_id']}  v{packet['revision']}  {packet.get('name', '')}".rstrip())
+                for task in packet["tasks"]:
+                    print(f"{task['id']} · {task['description']}")
+                    for check in task["acceptance"]:
+                        print(f"  {check['id']} · {check['description']}")
+                brief = packet.get("project_brief", {})
+                limits = [item["quote"] for item in packet["boundaries"]]
+                limits.extend(brief.get("constraints", []))
+                for limit in dict.fromkeys(limits):
+                    print(f"限制 · {limit}")
+                for later in dict.fromkeys(brief.get("deferred", [])):
+                    print(f"延期 · {later}")
+                for held in packet.get("held_tasks", []):
+                    print(f"暂停 · {held['id']}")
+                if not packet["tasks"]:
+                    print("当前没有可执行的待办。")
             return 0
         if args.command == "projects":
             rows = Projects(args.db, read_only=True).list(workspace_root=args.workspace)
@@ -313,7 +377,7 @@ def main(argv=None) -> int:
                 dump(report)
                 return int(report["status"] == "checks_failed")
         display(intent, args.json)
-    except (IntentError, ModelUnavailable, ValidationError, OSError, UnicodeError) as exc:
+    except (IntentError, ModelUnavailable, ValidationError, OSError, UnicodeError, sqlite3.Error) as exc:
         print(str(exc), file=sys.stderr)
         return 2
     return 0

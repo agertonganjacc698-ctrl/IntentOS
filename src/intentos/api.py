@@ -5,10 +5,14 @@ from pathlib import Path
 from fastapi import FastAPI, Query, Request
 from fastapi.responses import JSONResponse
 
-from .domain import Answer, Capture, Conflict, Delivery, IntentError, Missing, ModelUnavailable, Preparation, Record, Replacement
+from .domain import (
+    Answer, ArtifactText, Capture, Conflict, Delivery, IntentError, Missing, ModelUnavailable, Preparation,
+    Record, Replacement, Text,
+)
 from .handoff import task_packet
 from .profile import Profile, RuleDraft, Scope, list_blueprints
 from .project import ProjectChange, ProjectDelivery, ProjectPreparation, ProjectStart, Projects, normalize_workspace_root
+from .quality import review_artifact
 from .review import review_guide
 from .routing import DispatchRequest, dispatch
 from .workspace import Workspace
@@ -27,6 +31,11 @@ class BlueprintAdopt(Record):
     custom_notes: str | None = None
 
 
+class ArtifactReview(Record):
+    text: ArtifactText
+    request: Text | None = None
+
+
 def create_app(database: str | Path | None = None) -> FastAPI:
     app = FastAPI(title="IntentOS", version=version("intentos"), description=(
         "宿主无关的意图、个人偏好进化与项目任务交接。先读取当前版本与生效偏好；对新原话准备变更并由宿主判断影响，"
@@ -38,6 +47,7 @@ def create_app(database: str | Path | None = None) -> FastAPI:
     def discover():
         return {"service": "IntentOS", "version": app.version, "openapi": "/openapi.json",
                 "review_methods": "/v1/review-methods",
+                "artifact_review": "/v1/artifact-review",
                 "profile": "/v1/profile",
                 "blueprints": "/v1/profile/blueprints",
                 "instructions": "依据 OpenAPI 发现项目、偏好与审查接口；获取当前交接后再执行。"
@@ -71,6 +81,10 @@ def create_app(database: str | Path | None = None) -> FastAPI:
     @app.get("/v1/review-methods/{method}", tags=["review"])
     def review_method(method: str):
         return review_guide(method)
+
+    @app.post("/v1/artifact-review", tags=["review"])
+    def check_artifact(form: ArtifactReview):
+        return review_artifact(form.text, request=form.request or "")
 
     @app.get("/v1/profile", tags=["profile"])
     def get_profile(

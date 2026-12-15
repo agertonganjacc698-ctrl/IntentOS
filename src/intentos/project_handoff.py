@@ -1,6 +1,8 @@
 """Project the current tasks, their sources and the latest relevant evidence."""
 
-from .domain import BOUNDARY_KINDS, Envelope, Preference
+from .domain import BOUNDARY_KINDS, Envelope, Kind, Preference
+from .quality import delivery_review, review_context
+from .wishes import project_brief
 
 
 def source_material(intent: Envelope, items: dict, ids: set[str]) -> dict:
@@ -94,6 +96,19 @@ def project_packet(project: dict, intent: Envelope, receipts: dict[str, list[dic
     }
     if held:
         packet["held_tasks"] = held
+    if pending:
+        ids = {source for task in pending for source in (*task["sources"], *task["referenced_quotes"])}
+        ids.update(item.id for item in items.values() if item.kind in BOUNDARY_KINDS)
+        goal_turns = {i.turn for i in items.values() if i.id in ids and i.project_role == "goal"}
+        if goal_turns:
+            ids.update(i.id for i in items.values() if i.turn in goal_turns and i.kind in {Kind.CAPABILITY, Kind.LATER})
+        current = [item for item in items.values() if item.id in ids and item.id not in scope.held]
+        if goal_turns and (brief := project_brief(intent.model_copy(update={"items": current}))):
+            packet["project_brief"] = brief
+        packet["delivery_review"] = delivery_review(review_context(current))
+    assessment = project.get("assessment")
+    if assessment and assessment["revision"] == intent.revision and assessment["intent_id"] == intent.id:
+        packet["assessment"] = assessment
     for field in ("name", "workspace_root"):
         if field in project:
             packet[field] = project[field]

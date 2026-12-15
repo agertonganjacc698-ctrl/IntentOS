@@ -9,8 +9,10 @@ from .operations import ACTION, CODE_TARGET, FILE_TARGET, OPERATION, WRITE, ment
 
 
 Text = Annotated[str, StringConstraints(min_length=1, max_length=16_000)]
+ArtifactText = Annotated[str, StringConstraints(min_length=1, max_length=1_000_000)]
 Revision = Annotated[int, Field(ge=1)]
 Engine = Literal["local", "model", "host"]
+ProjectRole = Literal["goal", "capability", "audience", "first_release"]
 
 
 class Record(BaseModel):
@@ -92,6 +94,7 @@ class Reading(Record):
     context_refs: list[str] = Field(default_factory=list)
     question: str | None = Field(default=None, max_length=500)
     evidence_check: str | None = Field(default=None, max_length=500, description="交给执行者从现有材料核实的具体事实")
+    project_role: ProjectRole | None = Field(default=None, description="新项目设想的目标、预期能力、用户或首版范围。只描述产品，不授权实施。")
 
 
 class Analysis(Record):
@@ -166,6 +169,7 @@ class Item(Record):
     # A model's reading stays separate from the user's verbatim quote.
     interpretation: str | None = None
     context_refs: list[str] = Field(default_factory=list)
+    project_role: ProjectRole | Literal["implementation", "hold"] | None = None
 
     @property
     def requests_operation(self) -> bool:
@@ -177,6 +181,8 @@ class Item(Record):
             return False
         if "analysis_only" in limits:
             return self.requests_operation or self.kind != Kind.GOAL
+        if limits and self.project_role in {"goal", "implementation"}:
+            return True
         if not WRITE.search(self.quote):
             return False
         if limits and (CODE_TARGET.search(self.quote) or ("files" in limits and FILE_TARGET.search(self.quote))):
@@ -243,6 +249,8 @@ class Envelope(Record):
         limits = {i.boundary_scope or "analysis_only" for i in active if i.kind == Kind.READ_ONLY}
         targets = {name for i in active if i.kind == Kind.CONSTRAINT and (name := protected_target(i.quote))}
         held = {i.id for i in active if i.conflicts_with(limits, targets)}
+        if any(i.project_role == "hold" for i in active):
+            held.update(i.id for i in active if i.project_role in {"goal", "implementation"} and i.kind in TASK_KINDS)
         eligible = {i.id for i in active if i.kind in TASK_KINDS} - held
         return ActionScope({i.id for i in active}, eligible, held)
 
@@ -281,4 +289,4 @@ class Envelope(Record):
 
 class Delivery(Record):
     revision: Revision
-    text: Annotated[str, StringConstraints(min_length=1, max_length=1_000_000)]
+    text: ArtifactText

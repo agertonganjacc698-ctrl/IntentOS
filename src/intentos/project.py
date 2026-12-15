@@ -4,15 +4,17 @@ import hashlib
 import json
 import os
 import re
-from typing import Literal
+from typing import Annotated, Literal
 from uuid import uuid4
 
-from pydantic import Field, StrictBool, field_validator, model_validator
+from pydantic import Field, StrictBool, StringConstraints, field_validator, model_validator
 
 from .domain import BOUNDARY_KINDS, Capture, Conflict, Envelope, IntentError, Kind, Missing, Record, Replacement, Revision, Text
 from .profile import Profile
 from .project_handoff import project_packet
+from .quality import review_artifact
 from .translate import is_mid_build_pivot, segment_items
+from .wishes import project_brief
 from .workspace import Workspace
 
 
@@ -77,10 +79,33 @@ class Impact(Record):
         return self
 
 
+Nonblank = Annotated[Text, StringConstraints(strip_whitespace=True)]
+
+
+class Finding(Record):
+    source: Nonblank
+    finding: Nonblank
+
+
+class ProjectAssessment(Record):
+    research: list[Finding] = Field(min_length=1, max_length=30)
+    feasible: StrictBool | None
+    rationale: Nonblank
+    first_release: Nonblank | None = None
+    acceptance: list[Nonblank] = Field(default_factory=list, max_length=30)
+
+    @model_validator(mode="after")
+    def testable_release(self):
+        if self.feasible and not (self.first_release and self.acceptance):
+            raise ValueError("请给出首版范围和可观察的验收条件")
+        return self
+
+
 class ProjectStart(Record):
     intent_id: str
     revision: Revision
-    tasks: list[TaskDraft] = Field(min_length=1)
+    tasks: list[TaskDraft] | None = Field(default=None, min_length=1)
+    assessment: ProjectAssessment | None = None
     name: Text | None = None
     workspace_root: Text | None = None
 
@@ -201,24 +226,68 @@ class Projects:
             intent = self.workspace._read(conn, form.intent_id, form.revision)
             return self._start(conn, intent, form)
 
-    def start_capture(self, capture: Capture, tasks: list[TaskDraft], *, name: str | None = None,
-                      workspace_root: str | None = None):
+    def start_capture(self, capture: Capture, tasks: list[TaskDraft] | None = None, *, name: str | None = None,
+                      workspace_root: str | None = None, assessment: ProjectAssessment | None = None):
         # Inference may be slow. Only hold a write lock for the two snapshots.
         intent = self.workspace.build_capture(capture)
         form = ProjectStart(intent_id=intent.id, revision=intent.revision, tasks=tasks,
-                            name=name, workspace_root=workspace_root)
+                            name=name, workspace_root=workspace_root, assessment=assessment)
         with self.workspace.connection(write=True) as conn:
             self.workspace._save(conn, intent)
             return self._start(conn, intent, form)
 
+    @staticmethod
+    def _initial_tasks(intent: Envelope, form: ProjectStart) -> list[TaskDraft]:
+        brief = project_brief(intent)
+        assessment = form.assessment
+        if not brief:
+            if assessment:
+                raise IntentError("该意图没有新建项目的请求，无法套用首版评估")
+            if not form.tasks:
+                raise IntentError("请提供任务及其验收条件")
+            return form.tasks
+        project_ids = set(brief["source_ids"])
+        if not brief["implementation_requested"]:
+            if assessment or not form.tasks or any(project_ids.intersection(t.source_ids) for t in form.tasks):
+                raise Conflict("该项目只需调研和评估，尚未要求实施")
+            return form.tasks
+        if not assessment:
+            raise Conflict("建项前请提交调研来源、发现、可行性评估、首版范围和验收条件")
+        if assessment.feasible is not True:
+            raise Conflict("尚无可行方案，保留在评估阶段")
+        sources = project_ids & intent.request_ids
+        if not sources:
+            raise Conflict("缺少有效的首版实施请求")
+        if form.tasks:
+            deferred = {i.id for i in intent.active_items if i.kind in {Kind.LATER, Kind.EXPLORATION, Kind.HYPOTHESIS}}
+            if any(deferred.intersection(task.source_ids) for task in form.tasks):
+                raise IntentError("待讨论、延期和假设不能列为实施依据")
+            criteria = {c.description for t in form.tasks if sources.intersection(t.source_ids)
+                        for c in t.acceptance}
+            if not criteria.issuperset(assessment.acceptance):
+                raise IntentError("自定义任务的验收条件须覆盖首版评估列出的验收原文")
+            return form.tasks
+        goals = [i for i in intent.active_items if i.project_role == "goal" and i.id in sources and not i.answered_by]
+        if len(goals) > 1:
+            raise IntentError("多个项目目标需要分别提供任务和验收条件")
+        return [TaskDraft(
+            id="first-release", description=assessment.first_release,
+            source_ids=[i.id for i in intent.active_items if i.id in sources],
+            acceptance=[Criterion(id=f"check-{n}", description=description, origin="host")
+                        for n, description in enumerate(assessment.acceptance, 1)],
+        )]
+
     def _start(self, conn, intent: Envelope, form: ProjectStart):
         self._ready(intent)
-        self._validate_tasks(form.tasks, intent)
-        self._require_coverage(form.tasks, intent.request_ids)
+        tasks = self._initial_tasks(intent, form)
+        self._validate_tasks(tasks, intent)
+        self._require_coverage(tasks, intent.request_ids)
         project = {"project_id": uuid4().hex, "intent_id": intent.id, "revision": intent.revision,
                    "change_type": "baseline", "impacts": [],
                    "tasks": [t.model_dump() | {"generation": intent.revision, "active": True}
-                             for t in form.tasks]}
+                             for t in tasks]}
+        if form.assessment:
+            project["assessment"] = form.assessment.model_dump() | {"intent_id": intent.id, "revision": intent.revision}
         if form.name is not None:
             project["name"] = form.name
         if form.workspace_root is not None:
@@ -419,12 +488,18 @@ class Projects:
             latest = next((t for t in current["tasks"] if t["id"] == task["id"] and t["active"]), None)
             applies = bool(latest and latest["generation"] == task["generation"] and
                            current_intent.revision == current["revision"])
+            origin = current_intent if form.revision == current_intent.revision else self.workspace._read(
+                conn, version["intent_id"], form.revision)
+            sources = set(task["source_ids"])
+            quotes = [i.quote for i in origin.active_items if i.id in sources or i.kind in BOUNDARY_KINDS]
+            request = "\n".join([task["description"], *quotes])
             receipt = {"delivery_id": uuid4().hex, "project_id": project_id, "revision": form.revision,
                        "current_revision": current["revision"], "current_intent_revision": current_intent.revision,
                        "task_id": task["id"], "generation": task["generation"],
                        "stale": form.revision != current_intent.revision,
                        "applies_to_current_task": applies, "work": form.work,
                        "work_sha256": hashlib.sha256(form.work.encode()).hexdigest(),
+                       "artifact_review": review_artifact(form.work, request=request),
                        "results": [r.model_dump() for r in form.results],
                        "all_passed": all(r.passed is True for r in form.results)}
             conn.execute("INSERT INTO project_deliveries VALUES (?, ?, ?, ?, ?, ?)",

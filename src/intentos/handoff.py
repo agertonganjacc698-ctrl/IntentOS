@@ -1,6 +1,9 @@
 import hashlib
+import re
 
-from .domain import BOUNDARY_KINDS, TASK_KINDS, Conflict, Delivery, Envelope, IntentError, Kind, LABELS
+from .domain import BOUNDARY_KINDS, TASK_KINDS, Conflict, Delivery, Envelope, Kind, LABELS
+from .quality import delivery_review, review_artifact, review_context
+from .wishes import project_brief
 
 
 GROUPS = {
@@ -11,6 +14,25 @@ GROUPS = {
     "待讨论的办法与延期项": {Kind.EXPLORATION, Kind.METHOD, Kind.LATER},
     "背景、猜测与未明信息": {Kind.FEEDBACK, Kind.HYPOTHESIS, Kind.UNKNOWN},
 }
+
+
+def _project_plan(brief: dict) -> dict:
+    focus = (brief.get("first_release") or brief.get("capabilities") or [brief["goal"]])[0]
+    if change := re.fullmatch(r"(.{1,64}?)(?:就能|即可|就可以)(.{1,64})", focus):
+        proposal = f"先验证「{change[1]} → {change[2]}」，用正常和异常样例各核对一次结果。"
+    else:
+        subject = re.sub(r"^(?:请|帮我|给我|我想|能不能)?(?:做|开发|搭建|写)(?:一个|个|一款)", "", focus)
+        proposal = f"选取「{subject}」的一个典型场景，列出起始条件、关键操作和可观察结果。"
+    phases = [
+        {"id": "research", "instruction": "调研目标用户的实际场景、已有方案与项目限制，逐条记录来源和发现。"},
+        {"id": "assessment", "instruction": "评估可行性、替代方案和代价，说明取舍、首版范围和可观察的验收条件。"},
+    ]
+    if brief["implementation_requested"]:
+        phases.extend([
+            {"id": "implementation", "instruction": "方案可行且关键选择已定后，提交 project_start(intent_id, revision, assessment)，按建项返回的待办实施。"},
+            {"id": "verification", "instruction": "按首版验收条件逐项实测，标明证据与未验证项。"},
+        ])
+    return brief | {"phases": phases, "first_slice_proposal": proposal}
 
 
 def available_analysis(intent: Envelope) -> dict | None:
@@ -37,11 +59,7 @@ def task_packet(intent: Envelope) -> dict:
     mode = intent.mode
     instructions = {
         "analysis": "给出本轮的分析、结论或方案，遵守下列行动边界。",
-        "task": (
-            "根据本轮目标交付结果，具体工具权限由执行宿主判断。"
-            "若发现当前做法本身有缺陷、遗漏关键风险、正在层层叠补丁导致结构变重，"
-            "或存在明显更简单根治的替代方案，先简要对比代价与更优解提醒用户决定，不要盲目顺从硬写。"
-        ),
+        "task": "在宿主权限内交付本轮目标。发现关键风险或更简单的根治方案时，说明取舍，只把影响结果的选择交给用户。",
         "record": "保存这项反馈、偏好或后续事项，当前没有待执行的任务。",
     }
     groups = {label: [item.model_dump() for item in items if item.kind in kinds]
@@ -81,11 +99,21 @@ def task_packet(intent: Envelope) -> dict:
     }
     if intent.active_preferences:
         packet["active_preferences"] = [p.model_dump() for p in intent.active_preferences]
-    evidence = [{"source_id": item.id, "check": item.evidence_check} for item in items if item.evidence_check]
+    if mode == "record":
+        return packet
+    packet["delivery_review"] = delivery_review(review_context(i for i in items if i.id not in held_ids))
+    if brief := project_brief(intent):
+        packet["project_brief"] = _project_plan(brief)
+        packet["assignment"] = ("新项目先调研和评估，建项成功后再实施。工具权限由宿主判断。"
+                                if brief["implementation_requested"] else "新项目只调研和评估，交付可行性结论与依据。")
+        if intent.request_ids.difference(brief["source_ids"]):
+            packet["assignment"] += "其他独立任务按原话和现有权限继续。"
+    evidence = [{"source_id": item.id, "check": item.evidence_check} for item in items
+                if item.evidence_check and item.id not in held_ids
+                and item.kind not in {Kind.LATER, Kind.EXPLORATION, Kind.HYPOTHESIS}]
     if evidence:
         packet["evidence_checks"] = evidence
-        packet["evidence_instruction"] = ("在本轮边界内先查阅材料，给出能复核的依据。证据能确定行为时继续。"
-                                          "仍有影响交付的选择时，请用户在执行相关动作前决定。")
+        packet["evidence_instruction"] = "在本轮边界内核实材料，给出可复查的依据。只询问影响交付的未决选择。"
     return packet
 
 
@@ -100,12 +128,15 @@ def markdown(packet: dict) -> str:
     if packet.get("requested_sequences"):
         lines += ["", "## 用户要求的步骤顺序", ""]
         lines += [" → ".join(sequence) for sequence in packet["requested_sequences"]]
+    if brief := packet.get("project_brief"):
+        lines += ["", "## 项目建议", "", brief["first_slice_proposal"], ""]
+        lines += [f"{n}. {phase['instruction']}" for n, phase in enumerate(brief["phases"], 1)]
     for title, items in packet["groups"].items():
         if items:
             lines += ["", f"## {title}", ""]
             for item in items:
                 lines.append(f"- [{item['id']}] {LABELS[item['kind']]} · {item['quote']}")
-                if item["interpretation"]:
+                if item["interpretation"] and item["interpretation"] != item["quote"]:
                     lines.append("  模型解读 · " + item["interpretation"])
                 if item["context_refs"]:
                     lines.append("  依据 · " + "、".join(item["context_refs"]))
@@ -115,7 +146,10 @@ def markdown(packet: dict) -> str:
     if packet.get("evidence_checks"):
         lines += ["", "## 执行前核实", "", packet["evidence_instruction"], ""]
         lines += [f"- [{row['source_id']}] {row['check']}" for row in packet["evidence_checks"]]
+    if packet["mode"] == "record":
+        return "\n".join(lines)
     lines += ["", "## 验收", "", packet["acceptance"]]
+    lines += [f"- {check}" for check in packet.get("delivery_review", [])]
     if any(packet["checks"].values()):
         lines.append("")
     for term in packet["checks"]["contains"]:
@@ -132,8 +166,9 @@ def check_delivery(intent: Envelope, delivery: Delivery) -> dict:
         raise Conflict("需要先澄清当前意图")
     if intent.mode == "record":
         raise Conflict("当前仅记录后续事项，尚无待验收任务")
-    if not delivery.text.strip():
-        raise IntentError("交付物不能为空白")
+    held = intent.held_actions
+    request = review_context(i for i in intent.active_items if i.id not in held)
+    report = review_artifact(delivery.text, request=request)
     results = []
     for rule, terms in intent.checks.model_dump().items():
         for term in terms:
@@ -144,4 +179,5 @@ def check_delivery(intent: Envelope, delivery: Delivery) -> dict:
         status = "checks_passed" if all(r["passed"] for r in results) else "checks_failed"
     return {"intent_id": intent.id, "revision": intent.revision, "status": status,
             "artifact_sha256": hashlib.sha256(delivery.text.encode("utf-8")).hexdigest(),
+            "artifact_review": report,
             "checks": results, "semantic_review": "pending"}

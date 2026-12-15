@@ -9,11 +9,15 @@ from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
 from pydantic import Field, ValidationError
 
-from ._core.domain import Analysis, Answer, Capture, Conflict, Envelope, IntentError, Preparation, Record, Revision, Text
+from ._core.domain import (
+    Analysis, Answer, ArtifactText, Capture, Conflict, Envelope, IntentError, Preparation, Record, Revision, Text,
+)
 from ._core.profile import Profile, RuleCategory, RuleDraft, list_blueprints
 from ._core.project import (
-    ProjectChange, ProjectDelivery, ProjectPreparation, Projects, TaskDraft, normalize_workspace_root,
+    ProjectAssessment, ProjectChange, ProjectDelivery, ProjectPreparation, ProjectStart, Projects, TaskDraft,
+    normalize_workspace_root,
 )
+from ._core.quality import review_artifact
 from ._core.review import review_guide
 from ._core.routing import DispatchPlan, DispatchRequest, translated_outcome
 from ._core.workspace import Workspace
@@ -172,12 +176,19 @@ def create_server(database: str | Path | None = None) -> MCPServer:
         "Read checks when a decision needs review: alternatives compares implementation paths and maintenance costs; "
         "change checks which existing tasks/acceptance to keep, modify or stop after a requirement changes; "
         "engineering_hygiene prevents mid-build complexity collapse and checks production readiness. "
-        "Skip clear small edits and decisions already settled. Pass one method ID directly, or omit it for the catalog. "
+        "Pass a method ID for a guide, artifact and optional original request for a text review, or nothing for the catalog. "
         "Reuse an equivalent host review if its evidence still applies. "
         "The host applies the method to relevant facts. Does not invoke a model, write state or execute work."
     ), annotations=ToolAnnotations(readOnlyHint=True, destructiveHint=False, idempotentHint=True, openWorldHint=False))
-    def get_review_guide(method: str | None = None) -> dict[str, Any]:
+    def get_review_guide(method: str | None = None, artifact: ArtifactText | None = None,
+                         request: Text | None = None) -> dict[str, Any]:
         try:
+            if artifact is not None:
+                if method is not None:
+                    raise IntentError("请选择审查方法或交付文本中的一项")
+                return review_artifact(artifact, request=request or "")
+            if request is not None:
+                raise IntentError("request 需与 artifact 一起提供")
             return review_guide(method)
         except IntentError as exc:
             raise ToolError(str(exc)) from exc
@@ -205,18 +216,31 @@ def create_server(database: str | Path | None = None) -> MCPServer:
             raise ToolError("无法读写本机 IntentOS 数据库，请检查 INTENTOS_DB 路径和目录权限。") from exc
 
     @server.tool(name="project_start", description=(
-        "Create a project baseline from a confirmed intent and its tasks and predeclared acceptance. "
-        "Pass workspace_root (the current project folder path) and optional name so multiple project folders "
-        "and multiple agents stay isolated and discoverable."
+        "Start from dispatch intent_id + revision, or a fresh capture. A project_brief requires an explicit "
+        "implementation request and an assessment from actual research. Supply research sources and findings, "
+        "feasibility, rationale, first_release and acceptance; omit tasks to derive the first release. "
+        "For ordinary requests pass tasks with predeclared acceptance. Bind the project folder with workspace_root."
     ))
     def project_start(
-        capture: Capture,
-        tasks: list[TaskDraft],
+        capture: Capture | None = None,
+        tasks: list[TaskDraft] | None = None,
         name: Text | None = None,
         workspace_root: Text | None = None,
+        intent_id: Text | None = None,
+        revision: Revision | None = None,
+        assessment: ProjectAssessment | None = None,
     ) -> dict[str, Any]:
         try:
-            return Projects(path).start_capture(capture, tasks, name=name, workspace_root=workspace_root)
+            if capture is not None:
+                if intent_id is not None or revision is not None:
+                    raise IntentError("capture 与已有意图编号、版本不能混用")
+                return Projects(path).start_capture(capture, tasks, name=name, workspace_root=workspace_root,
+                                                    assessment=assessment)
+            if intent_id is None or revision is None:
+                raise IntentError("请提供已有意图的 intent_id 和 revision，或用 capture 登记新原话")
+            form = ProjectStart(intent_id=intent_id, revision=revision, tasks=tasks, name=name,
+                                workspace_root=workspace_root, assessment=assessment)
+            return Projects(path).start(form)
         except (IntentError, ValidationError) as exc:
             raise ToolError(str(exc)) from exc
 

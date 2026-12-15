@@ -15,6 +15,7 @@ from .translate import (
     UNDECIDED, UNRESOLVED_FEEDBACK, is_error_fix, is_side_quest, matches, segment_items,
 )
 from .workspace import Workspace
+from .wishes import RECORD_ONLY, order_research
 
 
 class DispatchRequest(Record):
@@ -46,7 +47,6 @@ NAMED_VALUE = re.compile(rf"^(.+?)\s*{_SETTING}\s*{_VALUE}$", re.I)
 MULTIPLE = re.compile(r"[，、,；;\n]|和|或者|以及|还有|\band\b|\bor\b", re.I)
 CORRECTION = re.compile(r"我说错了|我刚才说错了|我指的是|不是.{1,45}[，,].{0,15}(?:是|应该|改为)|I meant", re.I)
 CHANGE = re.compile(r"改|调|增|删|移|换|缩|放大|优化|修|固定|导出|更新|显示|隐藏|实现|统一|设置|添加|\b(?:fix|change|set|add|update)\b", re.I)
-RECORD_ONLY = re.compile(r"(?:只(?:是)?|先)记(?:录|下|一下)|记一下就好|不用处理|不用排查|只做记录|just (?:log|record)", re.I)
 BARE_REFERENCE = re.compile(r"^(?:请|就|先)?(?:用|改|处理|做|换成)?(?:之前)?(?:那个|上次那个|原来那个|之前那个|它|照旧)(?:吧|就行|方案)?$", re.I)
 ACT_NOW = re.compile(r"(?:现在|马上|直接|开始|请)(?:就|开始)?(?:实施|实现|执行|开发|发送|发布|部署|切换|上线)")
 UNSPECIFIED_EDIT = re.compile(r"(?:哪里|哪儿|哪些地方|哪块).{0,10}(?:优化|调整|完善|改进)(?:一下|下)(?:吧|呢)?$")
@@ -110,8 +110,10 @@ def decide(text: str, history: Sequence[str] = (), context: Sequence[str] = (),
     if any(item.question_impact == "authorization" for item in segments):
         return Decision(route="translate", reason="本轮有需要单独确认的操作。")
     kinds = {item.kind for item in segments}
-    if kinds & {Kind.READ_ONLY, Kind.CONSTRAINT} and kinds & TASK_KINDS:
+    if Kind.READ_ONLY in kinds or (Kind.CONSTRAINT in kinds and kinds & TASK_KINDS):
         return Decision(route="translate", reason="需要逐项核对修改请求与只读边界。")
+    if any(item.project_role == "goal" for item in segments) or order_research(segments):
+        return Decision(route="translate", reason="区分项目目标、调研评估和本轮允许的实施范围。")
     if RECORD_ONLY.search(body):
         if any(CHANGE.search(part) and not RECORD_ONLY.search(part)
                and not UNRESOLVED_FEEDBACK.search(part) for part in pieces):
@@ -191,6 +193,9 @@ class DispatchPlan:
 
     def direct(self) -> dict:
         packet = self.request.model_dump(exclude={"engine"}) | {"grants": []}
+        if not VALUE_ONLY.fullmatch(self.request.text.strip().rstrip("。.!！?？ ")) and not RECORD_ONLY.search(self.request.text):
+            from .quality import delivery_review
+            packet["delivery_review"] = delivery_review(self.request.text)
         if self.preferences:
             packet["active_preferences"] = [p.model_dump() for p in self.preferences]
         return packet
